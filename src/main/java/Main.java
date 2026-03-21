@@ -20,15 +20,23 @@ public class Main {
           
           databaseFile.skip(16); // Skip the first 16 bytes of the header
           byte[] pageSizeBytes = new byte[2]; // The following 2 bytes are the page size
+          byte[] cellCountBytes = new byte[2]; // The following 2 bytes are the cell count
           databaseFile.read(pageSizeBytes);
           short pageSizeSigned = ByteBuffer.wrap(pageSizeBytes).getShort();
           int pageSize = Short.toUnsignedInt(pageSizeSigned);
+
+          databaseFile.skip(85);
+          databaseFile.read(cellCountBytes);
+          short cellCountSigned = ByteBuffer.wrap(cellCountBytes).getShort();
+          int cellCount = Short.toUnsignedInt(cellCountSigned);
+
 
           // You can use print statements as follows for debugging, they'll be visible when running tests.
           System.err.println("Logs from your program will appear here!");
 
           // TODO: Uncomment the code below to pass the first stage
            System.out.println("database page size: " + pageSize);
+           System.out.println("number of tables: "  + cellCount );
         } catch (IOException e) {
           System.out.println("Error reading file: " + e.getMessage());
         }
