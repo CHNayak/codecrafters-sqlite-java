@@ -13,12 +13,16 @@ public class Main {
     String databaseFilePath = args[0];
     String command = args[1];
 
+    int pageSize = 0;
+    int cellCount = 0;
+    String[] tableNames = new String[0];
+
      try {
           FileInputStream databaseFile = new FileInputStream(new File(databaseFilePath));
 
-          int pageSize = GetPageSize(databaseFile);
-          int cellCount = GetCellCount(databaseFile);
-          String[] tableNames = GetTableNames(databaseFile, cellCount);
+          pageSize = GetPageSize(databaseFile);
+          cellCount = GetCellCount(databaseFile);
+          tableNames = GetTableNames(databaseFile, cellCount);
          
 
           // You can use print statements as follows for debugging, they'll be visible when running tests.
