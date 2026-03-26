@@ -14,7 +14,7 @@ public class Main {
     String command = args[1];
 
     switch (command) {
-      case ".dbinfo" -> {
+      case ".tables" -> {
         try {
           FileInputStream databaseFile = new FileInputStream(new File(databaseFilePath));
 
