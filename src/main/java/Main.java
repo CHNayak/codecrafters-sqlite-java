@@ -17,24 +17,13 @@ public class Main {
       case ".dbinfo" -> {
         try {
           FileInputStream databaseFile = new FileInputStream(new File(databaseFilePath));
-          
-          databaseFile.skip(16); // Skip the first 16 bytes of the header
-          byte[] pageSizeBytes = new byte[2]; // The following 2 bytes are the page size
-          byte[] cellCountBytes = new byte[2]; // The following 2 bytes are the cell count
-          databaseFile.read(pageSizeBytes);
-          short pageSizeSigned = ByteBuffer.wrap(pageSizeBytes).getShort();
-          int pageSize = Short.toUnsignedInt(pageSizeSigned);
 
-          databaseFile.skip(85);
-          databaseFile.read(cellCountBytes);
-          short cellCountSigned = ByteBuffer.wrap(cellCountBytes).getShort();
-          int cellCount = Short.toUnsignedInt(cellCountSigned);
-
+          int pageSize = GetPageSize(databaseFile);
+          int cellCount = GetCellCount(databaseFile);
 
           // You can use print statements as follows for debugging, they'll be visible when running tests.
           System.err.println("Logs from your program will appear here!");
 
-          // TODO: Uncomment the code below to pass the first stage
            System.out.println("database page size: " + pageSize);
            System.out.println("number of tables: "  + cellCount );
         } catch (IOException e) {
@@ -43,5 +32,25 @@ public class Main {
       }
       default -> System.out.println("Missing or invalid command passed: " + command);
     }
+  }
+
+  private static int GetPageSize(FileInputStream databaseFile) throws IOException {
+    databaseFile.skip(16);
+    byte[] pageSizeBytes = new byte[2];
+    if (databaseFile.read(pageSizeBytes) != 2) {
+      throw new IOException("Unexpected EOF while reading page size");
+    }
+    short pageSizeSigned = ByteBuffer.wrap(pageSizeBytes).getShort();
+    return Short.toUnsignedInt(pageSizeSigned);
+  }
+
+  private static int GetCellCount(FileInputStream databaseFile) throws IOException {
+    byte[] cellCountBytes = new byte[2];
+    databaseFile.skip(85);
+    if (databaseFile.read(cellCountBytes) != 2) {
+      throw new IOException("Unexpected EOF while reading cell count");
+    }
+    short cellCountSigned = ByteBuffer.wrap(cellCountBytes).getShort();
+    return Short.toUnsignedInt(cellCountSigned);
   }
 }
