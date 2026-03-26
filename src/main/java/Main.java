@@ -13,22 +13,32 @@ public class Main {
     String databaseFilePath = args[0];
     String command = args[1];
 
-    switch (command) {
-      case ".tables" -> {
-        try {
+     try {
           FileInputStream databaseFile = new FileInputStream(new File(databaseFilePath));
 
           int pageSize = GetPageSize(databaseFile);
           int cellCount = GetCellCount(databaseFile);
+         
 
           // You can use print statements as follows for debugging, they'll be visible when running tests.
           System.err.println("Logs from your program will appear here!");
 
-           System.out.println("database page size: " + pageSize);
-           System.out.println("number of tables: "  + cellCount );
+          
         } catch (IOException e) {
           System.out.println("Error reading file: " + e.getMessage());
         }
+
+    switch (command) {
+      case ".dbinfo" -> {
+           System.out.println("database page size: " + pageSize);
+           System.out.println("number of tables: "  + cellCount );
+       
+      }
+      case ".tables" -> {
+         String[] tableNames = GetTableNames(databaseFile, cellCount);
+        
+
+        
       }
       default -> System.out.println("Missing or invalid command passed: " + command);
     }
@@ -52,5 +62,26 @@ public class Main {
     }
     short cellCountSigned = ByteBuffer.wrap(cellCountBytes).getShort();
     return Short.toUnsignedInt(cellCountSigned);
+  }
+
+  private static String[] GetTableNames(FileInputStream databaseFile, int tablesCount) throws IOException {
+    if (tablesCount < 0) {
+      return new String[0];
+    }
+    databaseFile.skip(3 );
+    int[] tables = new int[tablesCount];
+    
+    byte[] twoBytes = new byte[2];
+    for (int i = 0; i < tablesCount; i++) {
+      if (databaseFile.read(twoBytes) != 2) {
+        throw new IOException("Unexpected EOF while reading table entry " + i);
+      }
+      short value = ByteBuffer.wrap(twoBytes).getShort();
+      tables[i] = Short.toUnsignedInt(value);
+      System.out.println("cell value is : " + tables[i]);
+    }
+    String[] tableNames = new String[tablesCount];
+
+    return
   }
 }
