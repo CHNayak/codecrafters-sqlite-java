@@ -18,6 +18,7 @@ public class Main {
 
           int pageSize = GetPageSize(databaseFile);
           int cellCount = GetCellCount(databaseFile);
+          String[] tableNames = GetTableNames(databaseFile, cellCount);
          
 
           // You can use print statements as follows for debugging, they'll be visible when running tests.
@@ -35,7 +36,7 @@ public class Main {
        
       }
       case ".tables" -> {
-         String[] tableNames = GetTableNames(databaseFile, cellCount);
+       //  String[] tableNames = GetTableNames(FileInputStream databaseFile, cellCount);
         
 
         
@@ -82,6 +83,6 @@ public class Main {
     }
     String[] tableNames = new String[tablesCount];
 
-    return
+    return tableNames;
   }
 }
