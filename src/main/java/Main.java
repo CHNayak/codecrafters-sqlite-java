@@ -32,8 +32,8 @@ public class Main {
             case ".tables" -> {
                 try {
                     byte[] firstPage = readFirstPage(databaseFilePath);
-                //    List<String> tableNames = readUserTableNames(firstPage);
-                 //   System.out.println(String.join(" ", tableNames));
+                    List<String> tableNames = readUserTableNames(firstPage);
+                    System.out.println(String.join(" ", tableNames));
                 } catch (IOException e) {
                     System.out.println("Error reading file: " + e.getMessage());
                 }
@@ -86,6 +86,7 @@ public class Main {
         for (int i = 0; i < cellCount; i++) {
             int cellPointerOffset = cellPointerArrayOffset + (i * 2);
             int cellOffset = readUnsignedShort(firstPage, cellPointerOffset);
+            System.out.println(cellOffset);
             String tableName = readTableNameFromCell(firstPage, cellOffset);
             if (!tableName.startsWith("sqlite_")) {
                 tableNames.add(tableName);
