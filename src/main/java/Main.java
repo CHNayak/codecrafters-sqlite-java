@@ -1,92 +1,174 @@
-import java.io.File;
+
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList; 
+import java.util.Collections; 
+import java.util.List;    
 
 public class Main {
-  public static void main(String[] args){
-    if (args.length < 2) {
-      System.out.println("Missing <database path> and <command>");
-      return;
-    }
-
-    String databaseFilePath = args[0];
-    String command = args[1];
-
-    int pageSize = 0;
-    int cellCount = 0;
-    String[] tableNames = new String[0];
-
-     try {
-          FileInputStream databaseFile = new FileInputStream(new File(databaseFilePath));
-
-          pageSize = GetPageSize(databaseFile);
-          cellCount = GetCellCount(databaseFile);
-          tableNames = GetTableNames(databaseFile, cellCount);
-         
-
-          // You can use print statements as follows for debugging, they'll be visible when running tests.
-          System.err.println("Logs from your program will appear here!");
-
-          
-        } catch (IOException e) {
-          System.out.println("Error reading file: " + e.getMessage());
+    public static void main(String[] args) {
+        if (args.length < 2) {
+            System.out.println("Missing <database path> and <command>");
+            return;
         }
 
-    switch (command) {
-      case ".dbinfo" -> {
-           System.out.println("database page size: " + pageSize);
-           System.out.println("number of tables: "  + cellCount );
-       
-      }
-      case ".tables" -> {
-       //  String[] tableNames = GetTableNames(FileInputStream databaseFile, cellCount);
-        
+        String databaseFilePath = args[0];
+        String command = args[1];
 
-        
-      }
-      default -> System.out.println("Missing or invalid command passed: " + command);
+        switch (command) {
+            case ".dbinfo" -> {
+                try {
+                    byte[] firstPage = readFirstPage(databaseFilePath);
+                    int pageSize = readPageSize(firstPage);
+                    int numberOfTables = readSchemaTableCount(firstPage);
+                    System.out.println("database page size: " + pageSize);
+                    System.out.println("number of tables: " + numberOfTables);
+                } catch (IOException e) {
+                    System.out.println("Error reading file: " + e.getMessage());
+                }
+            }
+            case ".tables" -> {
+                try {
+                    byte[] firstPage = readFirstPage(databaseFilePath);
+                //    List<String> tableNames = readUserTableNames(firstPage);
+                 //   System.out.println(String.join(" ", tableNames));
+                } catch (IOException e) {
+                    System.out.println("Error reading file: " + e.getMessage());
+                }
+            }
+            default -> System.out.println("Missing or invalid command passed: " + command);
+        }
     }
-  }
 
-  private static int GetPageSize(FileInputStream databaseFile) throws IOException {
-    databaseFile.skip(16);
-    byte[] pageSizeBytes = new byte[2];
-    if (databaseFile.read(pageSizeBytes) != 2) {
-      throw new IOException("Unexpected EOF while reading page size");
-    }
-    short pageSizeSigned = ByteBuffer.wrap(pageSizeBytes).getShort();
-    return Short.toUnsignedInt(pageSizeSigned);
-  }
+    private static byte[] readFirstPage(String databaseFilePath) throws IOException {
+        try (FileInputStream databaseFile = new FileInputStream(databaseFilePath)) {
+            byte[] headerBytes = databaseFile.readNBytes(18);
+            short pageSizeSigned = ByteBuffer.wrap(headerBytes, 16, 2).getShort();
+            int pageSize = Short.toUnsignedInt(pageSizeSigned);
+            if (pageSize == 1) {
+                pageSize = 65536;
+            }
 
-  private static int GetCellCount(FileInputStream databaseFile) throws IOException {
-    byte[] cellCountBytes = new byte[2];
-    databaseFile.skip(85);
-    if (databaseFile.read(cellCountBytes) != 2) {
-      throw new IOException("Unexpected EOF while reading cell count");
+            byte[] firstPage = new byte[pageSize];
+            System.arraycopy(headerBytes, 0, firstPage, 0, headerBytes.length);
+            byte[] remainingBytes = databaseFile.readNBytes(pageSize - headerBytes.length);
+            System.arraycopy(
+                    remainingBytes, 0, firstPage, headerBytes.length, remainingBytes.length);
+            return firstPage;
+        }
     }
-    short cellCountSigned = ByteBuffer.wrap(cellCountBytes).getShort();
-    return Short.toUnsignedInt(cellCountSigned);
-  }
 
-  private static String[] GetTableNames(FileInputStream databaseFile, int tablesCount) throws IOException {
-    if (tablesCount < 0) {
-      return new String[0];
+    private static int readPageSize(byte[] firstPage) {
+        short pageSizeSigned = ByteBuffer.wrap(firstPage, 16, 2).getShort();
+        int pageSize = Short.toUnsignedInt(pageSizeSigned);
+        return pageSize == 1 ? 65536 : pageSize;
     }
-    databaseFile.skip(3 );
-    int[] tables = new int[tablesCount];
+
+      private static int readSchemaTableCount(byte[] firstPage) {
+        return readCellCount(firstPage);
+    }
+
+    private static int readCellCount(byte[] firstPage) {
+        return readUnsignedShort(firstPage, 103);
+    }
     
-    byte[] twoBytes = new byte[2];
-    for (int i = 0; i < tablesCount; i++) {
-      if (databaseFile.read(twoBytes) != 2) {
-        throw new IOException("Unexpected EOF while reading table entry " + i);
-      }
-      short value = ByteBuffer.wrap(twoBytes).getShort();
-      tables[i] = Short.toUnsignedInt(value);
-      System.out.println("cell value is : " + tables[i]);
+     private static int readUnsignedShort(byte[] bytes, int offset) {
+        return Short.toUnsignedInt(ByteBuffer.wrap(bytes, offset, 2).getShort());
     }
-    String[] tableNames = new String[tablesCount];
 
-    return tableNames;
+     private static List<String> readUserTableNames(byte[] firstPage) {
+        int cellCount = readCellCount(firstPage);
+        int cellPointerArrayOffset = 108; // First page header (100) + leaf page header (8).
+        List<String> tableNames = new ArrayList<>();
+
+        for (int i = 0; i < cellCount; i++) {
+            int cellPointerOffset = cellPointerArrayOffset + (i * 2);
+            int cellOffset = readUnsignedShort(firstPage, cellPointerOffset);
+            String tableName = readTableNameFromCell(firstPage, cellOffset);
+            if (!tableName.startsWith("sqlite_")) {
+                tableNames.add(tableName);
+            }
+        }
+
+        Collections.sort(tableNames);
+        return tableNames;
+    }
+
+
+    private static String readTableNameFromCell(byte[] pageBytes, int cellOffset) {
+        int cursor = cellOffset;
+
+        Varint payloadLength = readVarint(pageBytes, cursor);
+        cursor += payloadLength.length;
+
+        Varint rowId = readVarint(pageBytes, cursor);
+        cursor += rowId.length;
+
+        int recordStart = cursor;
+        Varint headerSize = readVarint(pageBytes, recordStart);
+        int headerCursor = recordStart + headerSize.length;
+        int bodyCursor = recordStart + (int) headerSize.value;
+
+        List<Long> serialTypes = new ArrayList<>();
+        while (headerCursor < recordStart + headerSize.value) {
+            Varint serialType = readVarint(pageBytes, headerCursor);
+            serialTypes.add(serialType.value);
+            headerCursor += serialType.length;
+        }
+
+        for (int columnIndex = 0; columnIndex < serialTypes.size(); columnIndex++) {
+            long serialType = serialTypes.get(columnIndex);
+            int fieldLength = serialTypeLength(serialType);
+
+            if (columnIndex == 2) {
+                return new String(pageBytes, bodyCursor, fieldLength, StandardCharsets.UTF_8);
+            }
+
+            bodyCursor += fieldLength;
+        }
+
+        throw new IllegalStateException("sqlite_schema row missing tbl_name");
+    }
+
+    private static int serialTypeLength(long serialType) {
+        return switch ((int) serialType) {
+            case 0, 8, 9 -> 0;
+            case 1 -> 1;
+            case 2 -> 2;
+            case 3 -> 3;
+            case 4 -> 4;
+            case 5 -> 6;
+            case 6, 7 -> 8;
+            default -> {
+                if (serialType >= 12) {
+                    yield (int)
+                            ((serialType % 2 == 0) ? (serialType - 12) / 2 : (serialType - 13) / 2);
+                }
+                throw new IllegalArgumentException("Unsupported serial type: " + serialType);
+            }
+        };
+    }
+
+     private static Varint readVarint(byte[] bytes, int offset) {
+        long value = 0;
+
+        for (int i = 0; i < 9; i++) {
+            int currentByte = Byte.toUnsignedInt(bytes[offset + i]);
+            if (i == 8) {
+                value = (value << 8) | currentByte;
+                return new Varint(value, 9);
+            }
+
+            value = (value << 7) | (currentByte & 0x7F);
+            if ((currentByte & 0x80) == 0) {
+                return new Varint(value, i + 1);
+            }
+        }
+
+        throw new IllegalStateException("Invalid varint at offset " + offset);
+    }
+
+    private record Varint(long value, int length) {}
   }
-}
