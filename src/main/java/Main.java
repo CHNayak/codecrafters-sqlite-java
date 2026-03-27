@@ -79,17 +79,22 @@ public class Main {
     }
 
      private static List<String> readUserTableNames(byte[] firstPage) {
-        int cellCount = readCellCount(firstPage);
-        int cellPointerArrayOffset = 108; // First page header (100) + leaf page header (8).
+        List<TableInfo> tableInfos = readTableInfoFromFirstPage(firstPage);
         List<String> tableNames = new ArrayList<>();
 
-        for (int i = 0; i < cellCount; i++) {
+       /*  for (int i = 0; i < cellCount; i++) {
             int cellPointerOffset = cellPointerArrayOffset + (i * 2);
             int cellOffset = readUnsignedShort(firstPage, cellPointerOffset);
-            System.out.println(cellOffset);
+           // System.out.println(cellOffset);
             String tableName = readTableNameFromCell(firstPage, cellOffset);
             if (!tableName.startsWith("sqlite_")) {
                 tableNames.add(tableName);
+            }
+        }*/
+       tableInfos = readTableInfoFromFirstPage(firstPage);
+         for(TableInfo tableInfo: tableInfos){
+            if (!tableInfo.name.startsWith("sqlite_")) {
+                tableNames.add(tableInfo.name);
             }
         }
 
@@ -97,7 +102,60 @@ public class Main {
         return tableNames;
     }
 
+   private static List<TableInfo> readTableInfoFromFirstPage(byte[] pageBytes) {
+        List<TableInfo> tableInfos = new ArrayList<>();
+        int cellCount = readCellCount(pageBytes);
+        int cellPointerArrayOffset = 108; // First page header (100) + leaf page header (8).
 
+        for (int i = 0; i < cellCount; i++) {
+            int cellPointerOffset = cellPointerArrayOffset + (i * 2);
+            int cellOffset = readUnsignedShort(pageBytes, cellPointerOffset);
+            int cursor = cellOffset;
+
+            Varint payloadLength = readVarint(pageBytes, cursor);
+            cursor += payloadLength.length;
+
+            Varint rowId = readVarint(pageBytes, cursor);
+            cursor += rowId.length;
+
+            int recordStart = cursor;
+            Varint headerSize = readVarint(pageBytes, recordStart);
+            int headerCursor = recordStart + headerSize.length;
+            int bodyCursor = recordStart + (int) headerSize.value;
+
+            List<Long> serialTypes = new ArrayList<>();
+            while (headerCursor < recordStart + headerSize.value) {
+                Varint serialType = readVarint(pageBytes, headerCursor);
+                serialTypes.add(serialType.value);
+                headerCursor += serialType.length;
+            }
+
+            String tableName = null;
+            int pageNum = 0;
+            for (int columnIndex = 0; columnIndex < serialTypes.size(); columnIndex++) {
+                long serialType = serialTypes.get(columnIndex);
+                int fieldLength = serialTypeLength(serialType);
+
+                if (columnIndex == 2) {
+                    tableName = new String(pageBytes, bodyCursor, fieldLength, StandardCharsets.UTF_8);
+                }
+
+                if (columnIndex == 3) {
+                    pageNum = Integer.parseInt(new String(pageBytes, bodyCursor, fieldLength, StandardCharsets.UTF_8));
+                }
+
+                bodyCursor += fieldLength;
+            }
+
+            if (tableName != null) {
+                tableInfos.add(new TableInfo(tableName, pageNum));
+            }
+        }
+
+        return tableInfos;
+    }
+
+/*
     private static String readTableNameFromCell(byte[] pageBytes, int cellOffset) {
         int cursor = cellOffset;
 
@@ -132,6 +190,7 @@ public class Main {
 
         throw new IllegalStateException("sqlite_schema row missing tbl_name");
     }
+         */
 
     private static int serialTypeLength(long serialType) {
         return switch ((int) serialType) {
@@ -172,4 +231,5 @@ public class Main {
     }
 
     private record Varint(long value, int length) {}
+    private record TableInfo(String name,int pageNum) {}
   }
