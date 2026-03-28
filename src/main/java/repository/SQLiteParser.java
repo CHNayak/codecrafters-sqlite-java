@@ -15,9 +15,7 @@ public class SQLiteParser {
         return size == 1 ? 65536 : size;
     }
 
-    public int readCellCount(byte[] page, int offset) {
-        return BinaryUtils.readUnsignedShort(page, offset + 3);
-    }
+    
 
     public int findRootPage(byte[] page, String tableName) {
         for (TableInfo t : readSchema(page)) {
@@ -40,6 +38,10 @@ public class SQLiteParser {
         }
 
         return tables;
+    }
+
+    public int readCellCount(byte[] page, int offset) {
+        return BinaryUtils.readUnsignedShort(page, offset + 3);
     }
 
     private TableInfo parseCell(byte[] bytes, int offset) {
@@ -86,8 +88,8 @@ public class SQLiteParser {
         return new TableInfo(type, name, tableName, rootPage);
     }
 
-    private int serialTypeLength(long type) {
-        return switch ((int) type) {
+    private static int serialTypeLength(long serialType) {
+        return switch ((int) serialType) {
             case 0, 8, 9 -> 0;
             case 1 -> 1;
             case 2 -> 2;
@@ -95,7 +97,13 @@ public class SQLiteParser {
             case 4 -> 4;
             case 5 -> 6;
             case 6, 7 -> 8;
-            default -> (type >= 12) ? (int) ((type % 2 == 0) ? (type - 12) / 2 : (type - 13) / 2) : throw new IllegalArgumentException("Unsupported serial type");
+            default -> {
+                if (serialType >= 12) {
+                    yield (int)
+                            ((serialType % 2 == 0) ? (serialType - 12) / 2 : (serialType - 13) / 2);
+                }
+                throw new IllegalArgumentException("Unsupported serial type: " + serialType);
+            }
         };
     }
 
