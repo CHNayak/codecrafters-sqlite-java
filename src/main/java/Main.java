@@ -5,7 +5,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList; 
 import java.util.Collections; 
-import java.util.List;    
+import java.util.List;
+import java.util.Locale;    
 
 public class Main {
     public static void main(String[] args) {
@@ -38,8 +39,24 @@ public class Main {
                     System.out.println("Error reading file: " + e.getMessage());
                 }
             }
-            default -> System.out.println("Missing or invalid command passed: " + command);
-        }
+            default -> {
+                try{
+                    if (isCountQuery(command)) {
+                        
+                        String tableName = readTableNameFromCountQuery(command);
+                        byte[] firstPage = readFirstPage(databaseFilePath);
+                        int rootPageNumber = readRootPageNumber(firstPage, tableName);
+                        byte[] tableRootPage = readPage(databaseFilePath, readPageSize(firstPage), rootPageNumber);
+
+                        System.out.println(readCellCount(tableRootPage, 0));  
+                    } else {
+                        System.out.println("Missing or invalid command passed: " + command);
+                    }
+                }catch (IOException e) {
+                    System.out.println("Error reading file: " + e.getMessage());
+                }
+                
+                    }}
     }
 
     private static byte[] readFirstPage(String databaseFilePath) throws IOException {
@@ -54,10 +71,11 @@ public class Main {
             byte[] firstPage = new byte[pageSize];
             System.arraycopy(headerBytes, 0, firstPage, 0, headerBytes.length);
             byte[] remainingBytes = databaseFile.readNBytes(pageSize - headerBytes.length);
-            System.arraycopy(
-                    remainingBytes, 0, firstPage, headerBytes.length, remainingBytes.length);
+            System.arraycopy( remainingBytes, 0, firstPage, headerBytes.length, remainingBytes.length);
+
             return firstPage;
         }
+       
     }
 
     private static int readPageSize(byte[] firstPage) {
@@ -67,11 +85,11 @@ public class Main {
     }
 
       private static int readSchemaTableCount(byte[] firstPage) {
-        return readCellCount(firstPage);
+        return readCellCount(firstPage, 100);
     }
 
-    private static int readCellCount(byte[] firstPage) {
-        return readUnsignedShort(firstPage, 103);
+    private static int readCellCount(byte[] Page,int offset) {
+        return readUnsignedShort(Page,offset + 3);
     }
     
      private static int readUnsignedShort(byte[] bytes, int offset) {
@@ -79,19 +97,11 @@ public class Main {
     }
 
      private static List<String> readUserTableNames(byte[] firstPage) {
-        List<TableInfo> tableInfos = readTableInfoFromFirstPage(firstPage);
+        List<TableInfo> tableInfos = readSchemaTableInfoFromFirstPage(firstPage);
         List<String> tableNames = new ArrayList<>();
 
-       /*  for (int i = 0; i < cellCount; i++) {
-            int cellPointerOffset = cellPointerArrayOffset + (i * 2);
-            int cellOffset = readUnsignedShort(firstPage, cellPointerOffset);
-           // System.out.println(cellOffset);
-            String tableName = readTableNameFromCell(firstPage, cellOffset);
-            if (!tableName.startsWith("sqlite_")) {
-                tableNames.add(tableName);
-            }
-        }*/
-       tableInfos = readTableInfoFromFirstPage(firstPage);
+      
+       
          for(TableInfo tableInfo: tableInfos){
             if (!tableInfo.name.startsWith("sqlite_")) {
                 tableNames.add(tableInfo.name);
@@ -102,9 +112,28 @@ public class Main {
         return tableNames;
     }
 
-   private static List<TableInfo> readTableInfoFromFirstPage(byte[] pageBytes) {
+    private static int readRootPageNumber(byte[] firstPage, String tableName) {
+        List<TableInfo> tableInfos = readSchemaTableInfoFromFirstPage(firstPage);
+        for (TableInfo tableInfo : tableInfos) {
+            if (tableInfo.name.equals(tableName)) {
+                return tableInfo.rootPageNum;
+            }
+        }
+        throw new IllegalArgumentException("Table not found: " + tableName);
+    }
+
+     private static byte[] readPage(String databaseFilePath, int pageSize, int pageNumber)
+            throws IOException {
+        try (FileInputStream databaseFile = new FileInputStream(databaseFilePath)) {
+            long offset = (long) (pageNumber - 1) * pageSize;
+            databaseFile.skip(offset);
+            return databaseFile.readNBytes(pageSize);
+        }
+    }
+
+   private static List<TableInfo> readSchemaTableInfoFromFirstPage(byte[] pageBytes) {
         List<TableInfo> tableInfos = new ArrayList<>();
-        int cellCount = readCellCount(pageBytes);
+        int cellCount = readCellCount(pageBytes, 100);
         int cellPointerArrayOffset = 108; // First page header (100) + leaf page header (8).
 
         for (int i = 0; i < cellCount; i++) {
@@ -130,67 +159,37 @@ public class Main {
                 headerCursor += serialType.length;
             }
 
-            String tableName = null;
-            int pageNum = 0;
+             String type = null;
+        String name = null;
+        String tableName = null;
+        int rootPage = 0;
             for (int columnIndex = 0; columnIndex < serialTypes.size(); columnIndex++) {
                 long serialType = serialTypes.get(columnIndex);
                 int fieldLength = serialTypeLength(serialType);
+                 byte[] fieldBytes = slice(pageBytes, bodyCursor, fieldLength);
 
-                if (columnIndex == 2) {
-                    tableName = new String(pageBytes, bodyCursor, fieldLength, StandardCharsets.UTF_8);
-                }
-
-                if (columnIndex == 3) {
-                    pageNum = Integer.parseInt(new String(pageBytes, bodyCursor, fieldLength, StandardCharsets.UTF_8));
-                }
+                  if (columnIndex == 0) {
+                type = readTextValue(fieldBytes, serialType);
+            } else if (columnIndex == 1) {
+                name = readTextValue(fieldBytes, serialType);
+            } else if (columnIndex == 2) {
+                tableName = readTextValue(fieldBytes, serialType);
+            } else if (columnIndex == 3) {
+                rootPage = readIntegerValue(fieldBytes, serialType);
+            }
 
                 bodyCursor += fieldLength;
             }
 
             if (tableName != null) {
-                tableInfos.add(new TableInfo(tableName, pageNum));
+                tableInfos.add(new TableInfo(type, name, tableName, rootPage));
+               // System.out.println("type: " + type + ", name: " + name + ", tableName: " + tableName + ", rootPage: " + rootPage);
             }
         }
 
         return tableInfos;
     }
 
-/*
-    private static String readTableNameFromCell(byte[] pageBytes, int cellOffset) {
-        int cursor = cellOffset;
-
-        Varint payloadLength = readVarint(pageBytes, cursor);
-        cursor += payloadLength.length;
-
-        Varint rowId = readVarint(pageBytes, cursor);
-        cursor += rowId.length;
-
-        int recordStart = cursor;
-        Varint headerSize = readVarint(pageBytes, recordStart);
-        int headerCursor = recordStart + headerSize.length;
-        int bodyCursor = recordStart + (int) headerSize.value;
-
-        List<Long> serialTypes = new ArrayList<>();
-        while (headerCursor < recordStart + headerSize.value) {
-            Varint serialType = readVarint(pageBytes, headerCursor);
-            serialTypes.add(serialType.value);
-            headerCursor += serialType.length;
-        }
-
-        for (int columnIndex = 0; columnIndex < serialTypes.size(); columnIndex++) {
-            long serialType = serialTypes.get(columnIndex);
-            int fieldLength = serialTypeLength(serialType);
-
-            if (columnIndex == 2) {
-                return new String(pageBytes, bodyCursor, fieldLength, StandardCharsets.UTF_8);
-            }
-
-            bodyCursor += fieldLength;
-        }
-
-        throw new IllegalStateException("sqlite_schema row missing tbl_name");
-    }
-         */
 
     private static int serialTypeLength(long serialType) {
         return switch ((int) serialType) {
@@ -230,6 +229,50 @@ public class Main {
         throw new IllegalStateException("Invalid varint at offset " + offset);
     }
 
+     private static String readTextValue(byte[] fieldBytes, long serialType) {
+        if (serialType < 13 || serialType % 2 == 0) {
+            return null;
+        }
+        return new String(fieldBytes, StandardCharsets.UTF_8);
+    }
+
+    private static int readIntegerValue(byte[] fieldBytes, long serialType) {
+        return switch ((int) serialType) {
+            case 0 -> 0;
+            case 1, 2, 3, 4, 5, 6 -> readBigEndianInteger(fieldBytes);
+            case 8 -> 0;
+            case 9 -> 1;
+            default ->
+                    throw new IllegalArgumentException(
+                            "Unsupported integer serial type: " + serialType);
+        };
+    }
+
+    private static int readBigEndianInteger(byte[] bytes) {
+        int value = 0;
+        for (byte currentByte : bytes) {
+            value = (value << 8) | Byte.toUnsignedInt(currentByte);
+        }
+        return value;
+    }
+
+    private static byte[] slice(byte[] bytes, int offset, int length) {
+        byte[] result = new byte[length];
+        System.arraycopy(bytes, offset, result, 0, length);
+        return result;
+    }
+
+    private static boolean isCountQuery(String command) {
+        return command.toUpperCase(Locale.ROOT).startsWith("SELECT COUNT(*) FROM ");
+    }
+
+    private static String readTableNameFromCountQuery(String command) {
+        String[] parts = command.split(" ");
+        String tableName = parts[parts.length - 1];
+        return tableName.endsWith(";") ? tableName.substring(0, tableName.length() - 1) : tableName;
+    }
+
+
     private record Varint(long value, int length) {}
-    private record TableInfo(String name,int pageNum) {}
+    private record TableInfo(String type,String name,String tableName,int rootPageNum) {}
   }
