@@ -32,7 +32,7 @@ public class DatabaseController {
                         List<List<String>> columnValues = service.extractColumnValues(dbPath,command);
                         for(List<String> row : columnValues){
                             for(String value : row){
-                                System.out.print(value + " "+System.lineSeparator());
+                                System.out.print(value + " ");
                             }   
                         }
                         //System.out.println("Missing or invalid command passed: " + command);
