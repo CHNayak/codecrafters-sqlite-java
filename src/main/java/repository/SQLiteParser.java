@@ -101,7 +101,7 @@ public class SQLiteParser {
         }
 
         
-
+       //System.out.println("Extracted column values: " + result);    
         return result;
     }
 
