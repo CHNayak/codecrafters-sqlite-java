@@ -129,8 +129,8 @@ public class DatabaseService {
         for (String col : columns) {
             result.add(col.trim());
         }
-        Collections.reverse(result);
-        System.out.println("Extracted table and column names from SELECT statement: " + result);
+        
+       // System.out.println("Extracted table and column names from SELECT statement: " + result);
         return result;
         
     }
