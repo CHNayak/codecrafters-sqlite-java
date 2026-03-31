@@ -174,19 +174,19 @@ public class DatabaseService {
            //System.out.println("Cell offset: " + cellOffset);       
         }    
 
-        for(i = 1; i < CreateCommandtableAndColumnNames.size(); i++){
+        for(i = 1; i < SelectCommandTablesColumn.size(); i++){
               
-            if(SelectCommandTablesColumn.contains(CreateCommandtableAndColumnNames.get(i))){
+            int index = CreateCommandtableAndColumnNames.indexOf(SelectCommandTablesColumn.get(i));
                 
                
-                List<String> columnValues = parser.extractColumnValuesFromCell(page, RowPointer, i);
+                List<String> columnValues = parser.extractColumnValuesFromCell(page, RowPointer, index);
                 result.add(columnValues);
                 for(String columnValue: columnValues){
                    // System.out.println("returned values are " + columnValue);
                 }
             
             
-        }
+        
     }     
         
     return result;
