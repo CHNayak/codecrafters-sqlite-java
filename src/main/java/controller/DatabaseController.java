@@ -30,7 +30,7 @@ public class DatabaseController {
                         System.out.println(service.executeCountQuery(dbPath, command));
                     } else {
                         List<List<String>> columnValues = service.extractColumnValues(dbPath,command);
-                          for (int i = 0; i < columnValues.size(); i++) {
+                         for (int i = 0; i < columnValues.size(); i++) {
                                 StringBuilder row = new StringBuilder();
 
                                 for (int j = 0; j < columnValues.size(); j++) {
@@ -42,15 +42,16 @@ public class DatabaseController {
 
                               System.out.println(row.toString());
                       }
+                         
                    }
 
             
         }
                         //System.out.println("Missing or invalid command passed: " + command);
                     }
-                }
+                
             }
-        } catch (Exception e) {
+         catch (Exception e) {
             System.out.println("Error: " + e.getMessage());
         }
     }
