@@ -99,7 +99,7 @@ public class DatabaseService {
 
     private  List<String> extractTableAndColumnNamesFromSelectSTMT(String sql) {
         List<String> result = new ArrayList<>();
-        System.out.println("Extracting table and column names from SELECT statement: " + sql);
+        
 
         // Normalize whitespace
         sql = sql.replaceAll("\\s+", " ").trim();
@@ -128,7 +128,7 @@ public class DatabaseService {
         for (String col : columns) {
             result.add(col.trim());
         }
-        System.out.println("Extracted table and column names: " + result);
+        
         return result;
         
     }
@@ -151,13 +151,13 @@ public class DatabaseService {
         }
 
         List<String> CreateCommandtableAndColumnNames = extractTableAndColumnNamesFromCreateSTMT(createStmt);
-        System.out.println("CreateStatement is "+createStmt);
+        //System.out.println("CreateStatement is "+createStmt);
 
         for(String tableColumn:CreateCommandtableAndColumnNames){
-            System.out.println("create"+tableColumn) ;
+          //  System.out.println("create"+tableColumn) ;
         }
         for(String tableColumn:SelectCommandTablesColumn){
-            System.out.println("select"+tableColumn) ;
+          //  System.out.println("select"+tableColumn) ;
         }
 
         int rootPage = parser.findRootPage(firstPage, SelectCommandTablesColumn.get(0));
@@ -180,7 +180,7 @@ public class DatabaseService {
                 List<String> columnValues = parser.extractColumnValuesFromCell(page, RowPointer, i);
                 result.add(columnValues);
                 for(String columnValue: columnValues){
-                    System.out.println("returned values are " + columnValue);
+                   // System.out.println("returned values are " + columnValue);
                 }
             
             

@@ -46,7 +46,7 @@ public class SQLiteParser {
 
     public List<String> extractColumnValuesFromCell(byte[] page, List<Integer> RowPointer, int columnIndex) {
         List<String> result = new ArrayList<>();
-        System.out.println("Extracting column values from cell for column index: " + columnIndex);
+        
         
         for(int k = 0; k < RowPointer.size(); k++){
              int cellOffset = RowPointer.get(k);
@@ -69,7 +69,7 @@ public class SQLiteParser {
 
             List<Long> serialTypes = new ArrayList<>();
 
-            System.out.println("header value: " + header.value() + ", header length: " + header.length() + ", record start: " + recordStart );
+           
 
             while (headerCursor < recordStart + header.value()) {
                 Varint s = readVarint(page, headerCursor);
@@ -86,7 +86,7 @@ public class SQLiteParser {
                 byte[] field = BinaryUtils.slice(page, bodyCursor, len);
 
                 if(j == columnIndex-1){
-                    System.out.println("INIF Extracting value for column index " + columnIndex + " with serial type " + serial);
+                    
                     if(serial <12){
                         result.add(readText(field, serial));
                         }
