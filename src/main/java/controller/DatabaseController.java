@@ -1,6 +1,7 @@
 package controller;
 
 import service.DatabaseService;
+import java.util.List;
 
 public class DatabaseController {
 
@@ -8,7 +9,7 @@ public class DatabaseController {
 
     public void handle(String[] args) {
         if (args.length < 2) {
-            System.out.println("Missing <database path> and <command>");
+            System.out.println("Missing <database path> and <command> arguments");
             return;
         }
 
@@ -28,7 +29,13 @@ public class DatabaseController {
                     if (service.isCountQuery(command)) {
                         System.out.println(service.executeCountQuery(dbPath, command));
                     } else {
-                        System.out.println("Missing or invalid command passed: " + command);
+                        List<List<String>> columnValues = service.extractColumnValues(dbPath,command);
+                        for(List<String> row : columnValues){
+                            for(String value : row){
+                                System.out.print(value + " "+System.lineSeparator());
+                            }   
+                        }
+                        //System.out.println("Missing or invalid command passed: " + command);
                     }
                 }
             }
