@@ -182,7 +182,7 @@ public class DatabaseService {
                 List<String> columnValues = parser.extractColumnValuesFromCell(page, RowPointer, index);
                 result.add(columnValues);
                 for(String columnValue: columnValues){
-                   // System.out.println("returned values are " + columnValue);
+                    System.out.println("returned values are " + columnValue);
                 }
             
             
