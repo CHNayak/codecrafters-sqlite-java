@@ -1,7 +1,10 @@
 package repository;
 
+import model.LeafTableCell;
 import model.TableInfo;
+import model.TableRecord;
 import model.Varint;
+import model.WhereClause;
 import util.BinaryUtils;
 
 import java.nio.charset.StandardCharsets;
@@ -88,7 +91,7 @@ public class SQLiteParser {
                 if(j == columnIndex-1){
                     
                     if(serial <12){
-                        result.add(readText(field, serial));
+                        result.add(Integer.toString(readInt(field, serial) ));
                         }
                     else{
                     result.add(readText(field, serial));
@@ -151,7 +154,101 @@ public class SQLiteParser {
         return new TableInfo(type, name, tableName, rootPage, Sqltext);
     }
 
+private  TableRecord readTableRecord(byte[] pageBytes, int cellOffset) {
+        LeafTableCell cell = readLeafTableCell(pageBytes, cellOffset);
+        List<String> values = new ArrayList<>();
+        for (int columnIndex = 0; columnIndex < cell.serialTypes().size(); columnIndex++) {
+            values.add(readColumnValue(cell, columnIndex));
+        }
 
+        return new TableRecord(cell.rowId(), values);
+    }
+
+    private  LeafTableCell readLeafTableCell(byte[] pageBytes, int cellOffset) {
+        int cursor = cellOffset;
+
+        Varint payloadLength = readVarint(pageBytes, cursor);
+        cursor += payloadLength.length();
+
+        Varint rowId = readVarint(pageBytes, cursor);
+        cursor += rowId.length();
+
+        int recordStart = cursor;
+        Varint headerSize = readVarint(pageBytes, recordStart);
+        int headerCursor = recordStart + headerSize.length();
+        int bodyCursor = recordStart + (int) headerSize.value();
+
+        List<Long> serialTypes = new ArrayList<>();
+        while (headerCursor < recordStart + headerSize.value()) {
+            Varint serialType = readVarint(pageBytes, headerCursor);
+            serialTypes.add(serialType.value());
+            headerCursor += serialType.length() ;
+        }
+
+        List<byte[]> fields = new ArrayList<>();
+        for (long serialType : serialTypes) {
+            int fieldLength = serialTypeLength(serialType);
+            fields.add(BinaryUtils.slice(pageBytes, bodyCursor, fieldLength));
+            bodyCursor += fieldLength;
+        }
+
+        return new LeafTableCell(payloadLength.value(), rowId.value() , serialTypes, fields);
+    }
+
+    private static String readColumnValue(LeafTableCell cell, int columnIndex) {
+        byte[] fieldBytes = cell.fields().get(columnIndex);
+        long serialType = cell.serialTypes().get(columnIndex);
+        return switch ((int) serialType) {
+            case 0 -> "";
+            case 1, 2, 3, 4, 5, 6 -> Integer.toString(BinaryUtils.readBigEndianInteger(fieldBytes));
+            case 8 -> "0";
+            case 9 -> "1";
+            default -> {
+                if (serialType >= 13 && serialType % 2 == 1) {
+                    yield new String(fieldBytes, StandardCharsets.UTF_8);
+                }
+                if (serialType >= 12 && serialType % 2 == 0) {
+                    yield new String(fieldBytes, StandardCharsets.UTF_8);
+                }
+                throw new IllegalArgumentException(
+                        "Unsupported column serial type: "
+                                + serialType
+                                + " for rowid "
+                                + cell.rowId());
+            }
+        };
+    }
+
+public List<String> readColumnValues(
+            byte[] tableRootPage,
+            List<Integer> columnIndexes,
+            Integer filterColumnIndex,
+            WhereClause whereClause) {
+        int cellCount = readCellCount(tableRootPage, 0);
+        List<String> rows = new ArrayList<>();
+
+        for (int i = 0; i < cellCount; i++) {
+            int cellPointerOffset = 8 + (i * 2);
+            int cellOffset = BinaryUtils.readUnsignedShort(tableRootPage, cellPointerOffset);
+            TableRecord tableRecord = readTableRecord(tableRootPage, cellOffset);
+
+            if (whereClause != null
+                    && !tableRecord
+                            .values()
+                            .get(filterColumnIndex)
+                            .equals(whereClause.expectedValue())) {
+                continue;
+            }
+
+            List<String> rowValues = new ArrayList<>();
+            for (int columnIndex : columnIndexes) {
+                rowValues.add(tableRecord.values().get(columnIndex));
+            }
+            rows.add(String.join("|", rowValues));
+        }
+
+        return rows;
+    }
 
 
     private static int serialTypeLength(long serialType) {
@@ -193,6 +290,8 @@ public class SQLiteParser {
         if (serial < 13 || serial % 2 == 0) return null;
         return new String(bytes, StandardCharsets.UTF_8);
     }
+
+  
 
     private int readInt(byte[] bytes, long serial) {
         return switch ((int) serial) {

@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
 
+import model.WhereClause;   
+
 public class DatabaseService {
 
     private final DatabaseFileReader fileReader = new DatabaseFileReader();
@@ -135,12 +137,48 @@ public class DatabaseService {
         
     }
 
+    private  WhereClause parseWhereClause(String query) {
+    if (query == null) return null;
+
+    // Normalize for easier parsing
+    String lower = query.toLowerCase();
+
+    int whereIndex = lower.indexOf("where");
+    if (whereIndex == -1) return null;
+
+    // Extract everything after WHERE
+    String wherePart = query.substring(whereIndex + 5).trim();
+
+    // Remove trailing semicolon if present
+    if (wherePart.endsWith(";")) {
+        wherePart = wherePart.substring(0, wherePart.length() - 1);
+    }
+
+    // Expect format: column = 'value'
+    String[] parts = wherePart.split("=");
+
+    if (parts.length != 2) return null;
+
+    String columnName = parts[0].trim();
+
+    String valuePart = parts[1].trim();
+
+    // Remove quotes around value
+    if (valuePart.startsWith("'") && valuePart.endsWith("'")) {
+        valuePart = valuePart.substring(1, valuePart.length() - 1);
+    }
+
+    return new WhereClause(columnName, valuePart);
+}
+
     public  List<List<String>> extractColumnValues(String path, String command) throws IOException {
 
         List<List<String>> result = new ArrayList<>();
         List<String> SelectCommandTablesColumn = extractTableAndColumnNamesFromSelectSTMT(command);
         String createStmt = null;
         List<Integer> RowPointer = new ArrayList<>();
+        List<Integer> columnIndexes = new ArrayList<>();
+
         int i;
 
         byte[] firstPage = fileReader.readFirstPage(path);
@@ -162,6 +200,8 @@ public class DatabaseService {
           //  System.out.println("select"+tableColumn) ;
         }
 
+        WhereClause whereClause = parseWhereClause(command);
+
         int rootPage = parser.findRootPage(firstPage, SelectCommandTablesColumn.get(0));
         int pageSize = parser.readPageSize(firstPage);  
         byte[] page = fileReader.readPage(path, pageSize, rootPage);
@@ -173,23 +213,28 @@ public class DatabaseService {
            
            //System.out.println("Cell offset: " + cellOffset);       
         }    
-
+       
         for(i = 1; i < SelectCommandTablesColumn.size(); i++){
               
             int index = CreateCommandtableAndColumnNames.indexOf(SelectCommandTablesColumn.get(i));
-                
-               
-                List<String> columnValues = parser.extractColumnValuesFromCell(page, RowPointer, index);
+                columnIndexes.add(index);
+             }    
+             
+             int filterColumnIndex = CreateCommandtableAndColumnNames.indexOf(whereClause.columnName( ));
+               /*  List<String> columnValues = parser.extractColumnValuesFromCell(page, RowPointer, index);
                 result.add(columnValues);
                 for(String columnValue: columnValues){
                     //System.out.println("returned values are " + columnValue);
-                }
+                }*/
             
-            
+             List<String> rows =  parser.readColumnValues(page,columnIndexes,filterColumnIndex,whereClause);
         
-    }     
+    
         
-    return result;
+    return rows.stream().map(row -> List.of(row.split("\\|"))).collect(Collectors.toList());
 
     }
 }
+
+
+
