@@ -171,7 +171,7 @@ public class DatabaseService {
     return new WhereClause(columnName, valuePart);
 }
 
-    public  List<List<String>> extractColumnValues(String path, String command) throws IOException {
+    public  List<String> extractColumnValues(String path, String command) throws IOException {
 
         List<List<String>> result = new ArrayList<>();
         List<String> SelectCommandTablesColumn = extractTableAndColumnNamesFromSelectSTMT(command);
@@ -217,21 +217,25 @@ public class DatabaseService {
         for(i = 1; i < SelectCommandTablesColumn.size(); i++){
               
             int index = CreateCommandtableAndColumnNames.indexOf(SelectCommandTablesColumn.get(i));
-                columnIndexes.add(index);
-             }    
-             
-             int filterColumnIndex = CreateCommandtableAndColumnNames.indexOf(whereClause.columnName( ));
-               /*  List<String> columnValues = parser.extractColumnValuesFromCell(page, RowPointer, index);
+                columnIndexes.add(index - 1);
+
+                 /*  List<String> columnValues = parser.extractColumnValuesFromCell(page, RowPointer, index);
                 result.add(columnValues);
                 for(String columnValue: columnValues){
                     //System.out.println("returned values are " + columnValue);
                 }*/
+             }    
+             
+            int filterColumnIndex = CreateCommandtableAndColumnNames.indexOf(whereClause.columnName());
+            filterColumnIndex = filterColumnIndex - 1;
+              
             
-             List<String> rows =  parser.readColumnValues(page,columnIndexes,filterColumnIndex,whereClause);
-        
+            List<String> rows =  parser.readColumnValues(page,columnIndexes,filterColumnIndex,whereClause);
+           // System.out.println(rows.stream().collect(Collectors.joining(System.lineSeparator())));
+            //System.out.println("Total rows returned: " + rows.size());  
     
-        
-    return rows.stream().map(row -> List.of(row.split("\\|"))).collect(Collectors.toList());
+       return rows; 
+    //return rows.stream().map(row -> List.of(row.split("\\|"))).collect(Collectors.toList());
 
     }
 }

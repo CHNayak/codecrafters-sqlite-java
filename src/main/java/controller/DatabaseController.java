@@ -2,6 +2,7 @@ package controller;
 
 import service.DatabaseService;
 import java.util.List;
+import java.util.stream.Collectors;
 
 public class DatabaseController {
 
@@ -29,7 +30,7 @@ public class DatabaseController {
                     if (service.isCountQuery(command)) {
                         System.out.println(service.executeCountQuery(dbPath, command));
                     } else {
-                        List<List<String>> columnValues = service.extractColumnValues(dbPath,command);
+                      /*  List<List<String> columnValues = service.extractColumnValues(dbPath,command);
                          for (int i = 0; i < columnValues.get(0).size(); i++) {
                                 StringBuilder row = new StringBuilder();
 
@@ -41,7 +42,10 @@ public class DatabaseController {
                           }
 
                               System.out.println(row.toString());
-                      }
+                      } */ 
+
+                     List<String> rows = service.extractColumnValues(dbPath,command);
+                      System.out.println(rows.stream().collect(Collectors.joining(System.lineSeparator())));
                          
                    }
 
