@@ -171,7 +171,7 @@ public class DatabaseService {
     return new WhereClause(columnName, valuePart);
 }
 
-    public  List<String> extractColumnValues(String path, String command) throws IOException {
+    public  void extractColumnValues(String path, String command) throws IOException {
 
         List<List<String>> result = new ArrayList<>();
         List<String> SelectCommandTablesColumn = extractTableAndColumnNamesFromSelectSTMT(command);
@@ -199,8 +199,8 @@ public class DatabaseService {
         for(String tableColumn:SelectCommandTablesColumn){
           //  System.out.println("select"+tableColumn) ;
         }
-
-        WhereClause whereClause = parseWhereClause(command);
+        WhereClause whereClause = null;
+        whereClause = parseWhereClause(command);
 
         int rootPage = parser.findRootPage(firstPage, SelectCommandTablesColumn.get(0));
         int pageSize = parser.readPageSize(firstPage);  
@@ -219,23 +219,24 @@ public class DatabaseService {
             int index = CreateCommandtableAndColumnNames.indexOf(SelectCommandTablesColumn.get(i));
                 columnIndexes.add(index - 1);
 
-                 /*  List<String> columnValues = parser.extractColumnValuesFromCell(page, RowPointer, index);
+                /*   List<String> columnValues = parser.extractColumnValuesFromCell(page, RowPointer, index);
                 result.add(columnValues);
                 for(String columnValue: columnValues){
                     //System.out.println("returned values are " + columnValue);
-                }*/
-             }    
-             
-            int filterColumnIndex = CreateCommandtableAndColumnNames.indexOf(whereClause.columnName());
-            filterColumnIndex = filterColumnIndex - 1;
-              
+                } */
+
+        }
+               
+            if(whereClause != null) {              
+                int filterColumnIndex = CreateCommandtableAndColumnNames.indexOf(whereClause.columnName());
+            filterColumnIndex = filterColumnIndex - 1;            
             
             List<String> rows =  parser.readColumnValues(page,columnIndexes,filterColumnIndex,whereClause);
-           // System.out.println(rows.stream().collect(Collectors.joining(System.lineSeparator())));
-            //System.out.println("Total rows returned: " + rows.size());  
-    
-       return rows; 
-    //return rows.stream().map(row -> List.of(row.split("\\|"))).collect(Collectors.toList());
+             System.out.println(rows.stream().collect(Collectors.joining(System.lineSeparator())));
+            }else{
+                List<String> rows =  parser.readColumnValues(page,columnIndexes,null,null);
+             System.out.println(rows.stream().collect(Collectors.joining(System.lineSeparator())));
+            }
 
     }
 }

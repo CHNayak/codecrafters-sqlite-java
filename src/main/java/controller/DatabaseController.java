@@ -44,8 +44,8 @@ public class DatabaseController {
                               System.out.println(row.toString());
                       } */ 
 
-                     List<String> rows = service.extractColumnValues(dbPath,command);
-                      System.out.println(rows.stream().collect(Collectors.joining(System.lineSeparator())));
+                     service.extractColumnValues(dbPath,command);
+                     
                          
                    }
 
