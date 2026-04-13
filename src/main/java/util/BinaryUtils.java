@@ -8,6 +8,10 @@ public class BinaryUtils {
         return Short.toUnsignedInt(ByteBuffer.wrap(bytes, offset, 2).getShort());
     }
 
+      public static int readUnsignedInt(byte[] bytes, int offset) {
+        return ByteBuffer.wrap(bytes, offset, 4).getInt();
+    }
+
     public static int readBigEndianInteger(byte[] bytes) {
         int val = 0;
         for (byte b : bytes) {

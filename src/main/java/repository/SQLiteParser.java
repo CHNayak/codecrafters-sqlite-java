@@ -6,7 +6,10 @@ import model.TableRecord;
 import model.Varint;
 import model.WhereClause;
 import util.BinaryUtils;
+import model.ColumnDefinition;
 
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -154,17 +157,19 @@ public class SQLiteParser {
         return new TableInfo(type, name, tableName, rootPage, Sqltext);
     }
 
-private  TableRecord readTableRecord(byte[] pageBytes, int cellOffset) {
+ private  TableRecord readTableRecord(
+            byte[] pageBytes, int cellOffset, List<ColumnDefinition> columnDefinitions) {
         LeafTableCell cell = readLeafTableCell(pageBytes, cellOffset);
         List<String> values = new ArrayList<>();
         for (int columnIndex = 0; columnIndex < cell.serialTypes().size(); columnIndex++) {
-            values.add(readColumnValue(cell, columnIndex));
+            values.add(readColumnValue(cell, columnIndex, columnDefinitions.get(columnIndex)));
         }
 
         return new TableRecord(cell.rowId(), values);
     }
 
-    private  LeafTableCell readLeafTableCell(byte[] pageBytes, int cellOffset) {
+    
+    public  LeafTableCell readLeafTableCell(byte[] pageBytes, int cellOffset) {
         int cursor = cellOffset;
 
         Varint payloadLength = readVarint(pageBytes, cursor);
@@ -182,7 +187,7 @@ private  TableRecord readTableRecord(byte[] pageBytes, int cellOffset) {
         while (headerCursor < recordStart + headerSize.value()) {
             Varint serialType = readVarint(pageBytes, headerCursor);
             serialTypes.add(serialType.value());
-            headerCursor += serialType.length() ;
+            headerCursor += serialType.length();
         }
 
         List<byte[]> fields = new ArrayList<>();
@@ -192,14 +197,15 @@ private  TableRecord readTableRecord(byte[] pageBytes, int cellOffset) {
             bodyCursor += fieldLength;
         }
 
-        return new LeafTableCell(payloadLength.value(), rowId.value() , serialTypes, fields);
+        return new LeafTableCell(payloadLength.value(), rowId.value(), serialTypes, fields);
     }
 
-    private static String readColumnValue(LeafTableCell cell, int columnIndex) {
+     private  String readColumnValue(
+            LeafTableCell cell, int columnIndex, ColumnDefinition columnDefinition) {
         byte[] fieldBytes = cell.fields().get(columnIndex);
         long serialType = cell.serialTypes().get(columnIndex);
         return switch ((int) serialType) {
-            case 0 -> "";
+            case 0 -> columnDefinition.isIntegerPrimaryKey() ? Long.toString(cell.rowId()) : "";
             case 1, 2, 3, 4, 5, 6 -> Integer.toString(BinaryUtils.readBigEndianInteger(fieldBytes));
             case 8 -> "0";
             case 9 -> "1";
@@ -219,19 +225,14 @@ private  TableRecord readTableRecord(byte[] pageBytes, int cellOffset) {
         };
     }
 
-public List<String> readColumnValues(
-            byte[] tableRootPage,
+ public  List<String> readColumnValues(
+            List<TableRecord> tableRecords,
             List<Integer> columnIndexes,
             Integer filterColumnIndex,
             WhereClause whereClause) {
-        int cellCount = readCellCount(tableRootPage, 0);
         List<String> rows = new ArrayList<>();
 
-        for (int i = 0; i < cellCount; i++) {
-            int cellPointerOffset = 8 + (i * 2);
-            int cellOffset = BinaryUtils.readUnsignedShort(tableRootPage, cellPointerOffset);
-            TableRecord tableRecord = readTableRecord(tableRootPage, cellOffset);
-
+        for (TableRecord tableRecord : tableRecords) {
             if (whereClause != null
                     && !tableRecord
                             .values()
@@ -248,6 +249,81 @@ public List<String> readColumnValues(
         }
 
         return rows;
+    }
+
+
+ private static byte[] readPage(String databaseFilePath, int pageSize, int pageNumber)
+            throws IOException {
+        try (FileInputStream databaseFile = new FileInputStream(databaseFilePath)) {
+            long pageOffset = (long) (pageNumber - 1) * pageSize;
+            databaseFile.skipNBytes(pageOffset);
+            return databaseFile.readNBytes(pageSize);
+        }
+    }
+
+    public  List<TableRecord> readTableRecords(
+            String databaseFilePath,
+            int pageSize,
+            int pageNumber,
+            List<ColumnDefinition> columnDefinitions)
+            throws IOException {
+        byte[] pageBytes = readPage(databaseFilePath, pageSize, pageNumber);
+        int pageHeaderOffset = pageNumber == 1 ? 100 : 0;
+        int pageType = Byte.toUnsignedInt(pageBytes[pageHeaderOffset]);
+
+        if (pageType == 0x0D) {
+            return readLeafTableRecords(pageBytes, pageHeaderOffset, columnDefinitions);
+        }
+
+        if (pageType == 0x05) {
+            return readInteriorTableRecords(
+                    databaseFilePath, pageSize, pageBytes, pageHeaderOffset, columnDefinitions);
+        }
+
+        throw new IllegalArgumentException("Unsupported table page type: " + pageType);
+    }
+
+    private  List<TableRecord> readLeafTableRecords(
+            byte[] pageBytes, int pageHeaderOffset, List<ColumnDefinition> columnDefinitions) {
+        int cellCount = readCellCount(pageBytes, pageHeaderOffset);
+        int cellPointerArrayOffset = pageHeaderOffset + 8;
+        List<TableRecord> tableRecords = new ArrayList<>();
+
+        for (int i = 0; i < cellCount; i++) {
+            int cellPointerOffset = cellPointerArrayOffset + (i * 2);
+            int cellOffset = BinaryUtils.readUnsignedShort(pageBytes, cellPointerOffset);
+            tableRecords.add(readTableRecord(pageBytes, cellOffset, columnDefinitions));
+        }
+
+        return tableRecords;
+    }
+
+    private  List<TableRecord> readInteriorTableRecords(
+            String databaseFilePath,
+            int pageSize,
+            byte[] pageBytes,
+            int pageHeaderOffset,
+            List<ColumnDefinition> columnDefinitions)
+            throws IOException {
+        int cellCount = readCellCount(pageBytes, pageHeaderOffset);
+        int cellPointerArrayOffset = pageHeaderOffset + 12;
+        List<TableRecord> tableRecords = new ArrayList<>();
+
+        for (int i = 0; i < cellCount; i++) {
+            int cellPointerOffset = cellPointerArrayOffset + (i * 2);
+            int cellOffset = BinaryUtils.readUnsignedShort(pageBytes, cellPointerOffset);
+            int leftChildPageNumber = BinaryUtils.readUnsignedInt(pageBytes, cellOffset);
+            tableRecords.addAll(
+                    readTableRecords(
+                            databaseFilePath, pageSize, leftChildPageNumber, columnDefinitions));
+        }
+
+        int rightMostPointerOffset = pageHeaderOffset + 8;
+        int rightMostPageNumber = BinaryUtils.readUnsignedInt(pageBytes, rightMostPointerOffset);
+        tableRecords.addAll(
+                readTableRecords(
+                        databaseFilePath, pageSize, rightMostPageNumber, columnDefinitions));
+        return tableRecords;
     }
 
 
@@ -270,7 +346,7 @@ public List<String> readColumnValues(
         };
     }
 
-    private Varint readVarint(byte[] bytes, int offset) {
+    public Varint readVarint(byte[] bytes, int offset) {
         long value = 0;
 
         for (int i = 0; i < 9; i++) {
@@ -286,14 +362,14 @@ public List<String> readColumnValues(
         throw new IllegalStateException("Invalid varint");
     }
 
-    private String readText(byte[] bytes, long serial) {
+    public String readText(byte[] bytes, long serial) {
         if (serial < 13 || serial % 2 == 0) return null;
         return new String(bytes, StandardCharsets.UTF_8);
     }
 
   
 
-    private int readInt(byte[] bytes, long serial) {
+    public int readInt(byte[] bytes, long serial) {
         return switch ((int) serial) {
             case 0, 8 -> 0;
             case 9 -> 1;
@@ -301,3 +377,5 @@ public List<String> readColumnValues(
         };
     }
 }
+
+ 
