@@ -1,0 +1,23 @@
+For full table scan , can trverse leaf nodes via linked list. WIll result in disk access sequentially? This will also help in range scans??
+
+Table B trees   ..   keyed by rowid/ keys.....leaf nodes has row values
+Index B trees      keyed by index columns,  leaf nodes  rowid of table row
+
+So, when SQL select is passed with WHERE clause
+use index B tree, to get list of all relevant rowid's
+Then traverse Table B trees for relevant rowid
+
+What about multiple columns in where clause and not just equality operator but also range queries?
+
+Mental model.. Even first page in SQLLITE databse file, is not just a page.  it is a B tree page.  can be internal or leaf node.
+
+The sqlite_schema table is stored as a table B-tree:  First page is its root page.
+Two possible page types:
+0x0D → Leaf table page (actual rows)
+0x05 → Interior table page (points to other pages)
+
+
+For SQLLITE_SCHEMA table there is no index.  so a select statement on SQLLITE_SCHEMA is usually a full table scan.  This is ok, as SQLLITE_SCHEMA table is usually limited in size.
+However looks like, SQLLITE engine reads the SQLLITE_SCHEMA once from disk, and creates a in memory hash structure, so that there would be no need for repeated disk scans.
+
+It turns out SQLite does a binary search inside every page of every btree to find out what node to go to next

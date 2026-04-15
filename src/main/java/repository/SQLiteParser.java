@@ -157,7 +157,7 @@ public class SQLiteParser {
         return new TableInfo(type, name, tableName, rootPage, Sqltext);
     }
 
- private  TableRecord readTableRecord(
+ public  TableRecord readTableRecord(
             byte[] pageBytes, int cellOffset, List<ColumnDefinition> columnDefinitions) {
         LeafTableCell cell = readLeafTableCell(pageBytes, cellOffset);
         List<String> values = new ArrayList<>();
@@ -327,7 +327,7 @@ public class SQLiteParser {
     }
 
 
-    private static int serialTypeLength(long serialType) {
+    public int serialTypeLength(long serialType) {
         return switch ((int) serialType) {
             case 0, 8, 9 -> 0;
             case 1 -> 1;

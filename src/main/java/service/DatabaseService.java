@@ -6,16 +6,20 @@ import model.SchemaRecord;
 import model.SelectQuery;
 import model.TableInfo;
 import model.TableRecord;
+import model.Varint;
 import repository.DatabaseFileReader;
 import repository.SQLiteParser;
 import util.BinaryUtils;
 
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import model.WhereClause;   
@@ -297,14 +301,13 @@ public class DatabaseService {
 public  void extractColumnValues(String path, String command) throws IOException {
      SelectQuery selectQuery = parseSelectQuery(command);
      byte[] firstPage = fileReader.readFirstPage(path);
-                        SchemaRecord schemaRecord =
-                                readSchemaRecord(firstPage, selectQuery.tableName());
-                        List<ColumnDefinition> columnDefinitions =
-                                parseColumnDefinitions(schemaRecord.sql());
-                        List<String> columnNames =
-                                columnDefinitions.stream().map(ColumnDefinition::name).toList();
-                        List<Integer> columnIndexes = new ArrayList<>();
-                        for (String selectedColumn : selectQuery.columnNames()) {
+    
+     SchemaRecord schemaRecord = readSchemaRecord(firstPage, selectQuery.tableName());
+     List<ColumnDefinition> columnDefinitions = parseColumnDefinitions(schemaRecord.sql());
+     List<String> columnNames =  columnDefinitions.stream().map(ColumnDefinition::name).toList();
+     List<Integer> columnIndexes = new ArrayList<>();
+                        
+                      for (String selectedColumn : selectQuery.columnNames()) {
                             int columnIndex = columnNames.indexOf(selectedColumn);
                             if (columnIndex < 0) {
                                 throw new IllegalArgumentException(
@@ -315,32 +318,347 @@ public  void extractColumnValues(String path, String command) throws IOException
 
                         Integer filterColumnIndex = null;
                         if (selectQuery.whereClause() != null) {
-                            filterColumnIndex =
-                                    columnNames.indexOf(selectQuery.whereClause().columnName());
+                            filterColumnIndex =  columnNames.indexOf(selectQuery.whereClause().columnName());
                             if (filterColumnIndex < 0) {
                                 throw new IllegalArgumentException(
                                         "Column not found: " + selectQuery.whereClause().columnName());
                             }
                         }
 
-                        List<TableRecord> tableRecords =
-                                parser.readTableRecords(
-                                        path,
-                                        parser.readPageSize(firstPage),
-                                        schemaRecord.rootPage(),
-                                        columnDefinitions);
-                        List<String> rows =
-                                parser.readColumnValues(
-                                        tableRecords,
-                                        columnIndexes,
-                                        filterColumnIndex,
-                                        selectQuery.whereClause());
-                        System.out.println(
-                                rows.stream().collect(Collectors.joining(System.lineSeparator())));
-                    
-}
+                        SchemaRecord indexRecord = null;
+                         List<TableRecord> tableRecords = new ArrayList<>();
+
+                        if (filterColumnIndex != null){
+                             indexRecord = findIndexForColumn(firstPage, selectQuery.tableName(), selectQuery.whereClause().columnName());
+                           
+                        }
+
+                        if(indexRecord == null){
+/*NO index found, scan entire table */
+                        tableRecords = parser.readTableRecords(path, parser.readPageSize(firstPage), schemaRecord.rootPage(), columnDefinitions);
+                        List<String> rows = parser.readColumnValues(tableRecords,columnIndexes, filterColumnIndex, selectQuery.whereClause());
+                        System.out.println(rows.stream().collect(Collectors.joining(System.lineSeparator())));
+                        }
+                        else{
+/* Index found, use it */
+                  DatabaseFile databaseFile = openDatabaseFile(path);
+
+                  List<Long> matchingRowIds =  readMatchingRowIdsFromIndex(databaseFile, indexRecord.rootPage(), selectQuery.whereClause().expectedValue());
+                    for (Long rowId : matchingRowIds) {
+                         TableRecord tableRecord =
+                    findTableRecordByRowId(
+                            databaseFile, schemaRecord.rootPage(), rowId, columnDefinitions);
+            if (tableRecord != null) {
+                tableRecords.add(tableRecord);
+            }
+                        }
+                        List<String> rows = parser.readColumnValues(tableRecords,columnIndexes, filterColumnIndex, selectQuery.whereClause());
+                        System.out.println(rows.stream().collect(Collectors.joining(System.lineSeparator())));
+                        }}
+
+/*  index specific code*/
+  private  DatabaseFile openDatabaseFile(String databaseFilePath) throws IOException {
+        RandomAccessFile randomAccessFile = new RandomAccessFile(databaseFilePath, "r");
+        byte[] firstPage = fileReader.readFirstPage(databaseFilePath);
+        return new DatabaseFile(
+                randomAccessFile, parser.readPageSize(firstPage), firstPage, new HashMap<>());
+    }
+ private  SchemaRecord findIndexForColumn(byte[] firstPage, String tableName, String columnName) {
+        int cellCount = parser.readCellCount(firstPage, 100);
+
+        for (int i = 0; i < cellCount; i++) {
+            int cellPointerOffset = 108 + (i * 2);
+            int cellOffset = BinaryUtils.readUnsignedShort(firstPage, cellPointerOffset);
+            SchemaRecord record = readSchemaRecord(firstPage, cellOffset);
+            if (!"index".equals(record.type())
+                    || !tableName.equals(record.tblName())
+                    || record.sql() == null) {
+                continue;
+            }
+
+            String normalizedSql = record.sql().toUpperCase(Locale.ROOT);
+            String normalizedColumnName = columnName.toUpperCase(Locale.ROOT);
+            if (normalizedSql.contains("(" + normalizedColumnName + ")")) {
+                return record;
+            }
+        }   return null;
+    }
+
+    private  List<Long> readMatchingRowIdsFromIndex(
+            DatabaseFile databaseFile, int pageNumber, String expectedValue) throws IOException {
+        byte[] pageBytes = readPage(databaseFile, pageNumber);
+        int pageHeaderOffset = pageNumber == 1 ? 100 : 0;
+        int pageType = Byte.toUnsignedInt(pageBytes[pageHeaderOffset]);
+
+        if (pageType == 0x0A) {
+            return readMatchingRowIdsFromLeafIndexPage(pageBytes, pageHeaderOffset, expectedValue);
+        }
+
+        if (pageType == 0x02) {
+            return readMatchingRowIdsFromInteriorIndexPage(
+                    databaseFile, pageBytes, pageHeaderOffset, expectedValue);
+        }
+
+        throw new IllegalArgumentException("Unsupported index page type: " + pageType);
+    }
+
+    private  List<Long> readMatchingRowIdsFromLeafIndexPage(
+            byte[] pageBytes, int pageHeaderOffset, String expectedValue) {
+        int cellCount = parser.readCellCount(pageBytes, pageHeaderOffset);
+        int cellPointerArrayOffset = pageHeaderOffset + 8;
+        List<Long> rowIds = new ArrayList<>();
+
+        for (int i = 0; i < cellCount; i++) {
+            int cellPointerOffset = cellPointerArrayOffset + (i * 2);
+            int cellOffset = BinaryUtils.readUnsignedShort(pageBytes, cellPointerOffset);
+            IndexRecord indexRecord = readLeafIndexRecord(pageBytes, cellOffset);
+            int comparison = indexRecord.key.compareTo(expectedValue);
+
+            if (comparison < 0) {
+                continue;
+            }
+            if (comparison > 0) {
+                break;
+            }
+
+            rowIds.add(indexRecord.rowId);
+        }
+
+        return rowIds;
+    }
+
+    private  List<Long> readMatchingRowIdsFromInteriorIndexPage(
+            DatabaseFile databaseFile, byte[] pageBytes, int pageHeaderOffset, String expectedValue)
+            throws IOException {
+        int cellCount = parser.readCellCount(pageBytes, pageHeaderOffset);
+        int cellPointerArrayOffset = pageHeaderOffset + 12;
+        List<Long> rowIds = new ArrayList<>();
+
+        for (int i = 0; i < cellCount; i++) {
+            int cellPointerOffset = cellPointerArrayOffset + (i * 2);
+            int cellOffset = BinaryUtils.readUnsignedShort(pageBytes, cellPointerOffset);
+            int leftChildPageNumber = BinaryUtils.readUnsignedInt(pageBytes, cellOffset);
+            InteriorIndexCell interiorCell = readInteriorIndexCell(pageBytes, cellOffset);
+            int comparison = compareIndexKey(interiorCell.key, expectedValue);
+
+            if (comparison >= 0) {
+                rowIds.addAll(
+                        readMatchingRowIdsFromIndex(
+                                databaseFile, leftChildPageNumber, expectedValue));
+            }
+            if (comparison == 0) {
+                rowIds.add(interiorCell.rowId);
+            }
+            if (comparison > 0) {
+                return rowIds;
+            }
+        }
+
+        int rightMostPageNumber = BinaryUtils.readUnsignedInt(pageBytes, pageHeaderOffset + 8);
+        rowIds.addAll(
+                readMatchingRowIdsFromIndex(databaseFile, rightMostPageNumber, expectedValue));
+        return rowIds;
+    }
+
+    private  int compareIndexKey(String indexKey, String expectedValue) {
+        if (indexKey == null) {
+            return -1;
+        }
+        return indexKey.compareTo(expectedValue);
+    }
+
+    private  IndexRecord readLeafIndexRecord(byte[] pageBytes, int cellOffset) {
+        IndexCellPayload payload = readIndexCellPayload(pageBytes, cellOffset);
+        return new IndexRecord(readIndexKey(payload), readIndexRowId(payload));
+    }
+
+    private  InteriorIndexCell readInteriorIndexCell(byte[] pageBytes, int cellOffset) {
+        int payloadOffset = cellOffset + 4;
+        IndexCellPayload payload = readIndexCellPayload(pageBytes, payloadOffset);
+        return new InteriorIndexCell(
+                BinaryUtils.readUnsignedInt(pageBytes, cellOffset),
+                readIndexKey(payload),
+                readIndexRowId(payload));
+    }
+
+    private  IndexCellPayload readIndexCellPayload(byte[] pageBytes, int cellOffset) {
+        Varint payloadLength = parser.readVarint(pageBytes, cellOffset);
+        RecordPayload payload = readRecordPayload(pageBytes, cellOffset + payloadLength.length());
+        return new IndexCellPayload(payloadLength.value(), payload.serialTypes, payload.fields);
+    }
+
+    public  RecordPayload readRecordPayload(byte[] pageBytes, int recordStart) {
+        Varint headerSize = parser.readVarint(pageBytes, recordStart);
+        int headerCursor = recordStart + headerSize.length();
+        int bodyCursor = recordStart + (int) headerSize.value() ;
+
+        List<Long> serialTypes = new ArrayList<>();
+        while (headerCursor < recordStart + headerSize.value() ) {
+            Varint serialType = parser.readVarint(pageBytes, headerCursor);
+            serialTypes.add(serialType.value());
+            headerCursor += serialType.length();
+        }
+
+        List<byte[]> fields = new ArrayList<>();
+        for (long serialType : serialTypes) {
+            int fieldLength = parser.serialTypeLength(serialType);
+            fields.add(BinaryUtils.slice(pageBytes, bodyCursor, fieldLength));
+            bodyCursor += fieldLength;
+        }
+
+        return new RecordPayload(serialTypes, fields);
+    }
+
+    private  String readIndexKey(IndexCellPayload payload) {
+        return readTextValue(payload.fields.get(0), payload.serialTypes.get(0));
+    }
+
+    private  long readIndexRowId(IndexCellPayload payload) {
+        int lastFieldIndex = payload.fields.size() - 1;
+        return readLongValue(
+                payload.fields.get(lastFieldIndex), payload.serialTypes.get(lastFieldIndex));
+    }
+
+    private  TableRecord findTableRecordByRowId(
+            DatabaseFile databaseFile,
+            int pageNumber,
+            long targetRowId,
+            List<ColumnDefinition> columnDefinitions)
+            throws IOException {
+        byte[] pageBytes = readPage(databaseFile, pageNumber);
+        int pageHeaderOffset = pageNumber == 1 ? 100 : 0;
+        int pageType = Byte.toUnsignedInt(pageBytes[pageHeaderOffset]);
+
+        if (pageType == 0x0D) {
+            return findTableRecordByRowIdInLeafPage(
+                    pageBytes, pageHeaderOffset, targetRowId, columnDefinitions);
+        }
+
+        if (pageType == 0x05) {
+            return findTableRecordByRowIdInInteriorPage(
+                    databaseFile, pageBytes, pageHeaderOffset, targetRowId, columnDefinitions);
+        }
+
+        throw new IllegalArgumentException("Unsupported table page type: " + pageType);
+    }
+
+    private  TableRecord findTableRecordByRowIdInLeafPage(
+            byte[] pageBytes,
+            int pageHeaderOffset,
+            long targetRowId,
+            List<ColumnDefinition> columnDefinitions) {
+        int cellCount = parser.readCellCount(pageBytes, pageHeaderOffset);
+        int cellPointerArrayOffset = pageHeaderOffset + 8;
+
+        for (int i = 0; i < cellCount; i++) {
+            int cellPointerOffset = cellPointerArrayOffset + (i * 2);
+            int cellOffset = BinaryUtils.readUnsignedShort(pageBytes, cellPointerOffset);
+            LeafTableCell cell = parser.readLeafTableCell(pageBytes, cellOffset);
+            if (cell.rowId() == targetRowId) {
+                return parser.readTableRecord(pageBytes, cellOffset, columnDefinitions);
+            }
+            if (cell.rowId() > targetRowId) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    private  TableRecord findTableRecordByRowIdInInteriorPage(
+            DatabaseFile databaseFile,
+            byte[] pageBytes,
+            int pageHeaderOffset,
+            long targetRowId,
+            List<ColumnDefinition> columnDefinitions)
+            throws IOException {
+        int cellCount = parser.readCellCount(pageBytes, pageHeaderOffset);
+        int cellPointerArrayOffset = pageHeaderOffset + 12;
+
+        for (int i = 0; i < cellCount; i++) {
+            int cellPointerOffset = cellPointerArrayOffset + (i * 2);
+            int cellOffset = BinaryUtils.readUnsignedShort(pageBytes, cellPointerOffset);
+            int leftChildPageNumber = BinaryUtils.readUnsignedInt(pageBytes, cellOffset);
+            long rowId = readInteriorTableCellRowId(pageBytes, cellOffset);
+
+            if (targetRowId <= rowId) {
+                return findTableRecordByRowId(
+                        databaseFile, leftChildPageNumber, targetRowId, columnDefinitions);
+            }
+        }
+
+        int rightMostPageNumber = BinaryUtils.readUnsignedInt(pageBytes, pageHeaderOffset + 8);
+        return findTableRecordByRowId(
+                databaseFile, rightMostPageNumber, targetRowId, columnDefinitions);
+    }
 
 
+    private  long readInteriorTableCellRowId(byte[] pageBytes, int cellOffset) {
+        Varint rowId = parser.readVarint(pageBytes, cellOffset + 4);
+        return rowId.value();
+    }
+      private  byte[] readPage(DatabaseFile databaseFile, int pageNumber) throws IOException {
+        byte[] cachedPage = databaseFile.pageCache.get(pageNumber);
+        if (cachedPage != null) {
+            return cachedPage;
+        }
+
+        byte[] pageBytes = new byte[databaseFile.pageSize];
+        long pageOffset = (long) (pageNumber - 1) * databaseFile.pageSize;
+        databaseFile.randomAccessFile.seek(pageOffset);
+        databaseFile.randomAccessFile.readFully(pageBytes);
+        databaseFile.pageCache.put(pageNumber, pageBytes);
+        return pageBytes;
+    }
+
+     private  String readTextValue(byte[] fieldBytes, long serialType) {
+        if (serialType < 13 || serialType % 2 == 0) {
+            return null;
+        }
+        return new String(fieldBytes, StandardCharsets.UTF_8);
+    }
+
+    private  long readLongValue(byte[] fieldBytes, long serialType) {
+        return switch ((int) serialType) {
+            case 0, 8 -> 0L;
+            case 1, 2, 3, 4, 5, 6 -> readBigEndianLong(fieldBytes);
+            case 9 -> 1L;
+            default ->
+                    throw new IllegalArgumentException(
+                            "Unsupported integer serial type: " + serialType);
+        };
+    }
+
+     private  long readBigEndianLong(byte[] bytes) {
+        long value = 0;
+        for (byte currentByte : bytes) {
+            value = (value << 8) | Byte.toUnsignedInt(currentByte);
+        }
+        return value;
+    }
+
+
+
+      public record DatabaseFile(
+            RandomAccessFile randomAccessFile,
+            int pageSize,
+            byte[] firstPage,
+            Map<Integer, byte[]> pageCache)
+            implements AutoCloseable {
+        @Override
+        public void close() throws IOException {
+            randomAccessFile.close();
+        }
+    }
+
+     public record IndexCellPayload(
+            long payloadLength, List<Long> serialTypes, List<byte[]> fields) {}
+
+    public record IndexRecord(String key, long rowId) {}
+
+    public record InteriorIndexCell(int leftChildPageNumber, String key, long rowId) {}
+
+     public record RecordPayload(List<Long> serialTypes, List<byte[]> fields) {}
 
     /*
  
