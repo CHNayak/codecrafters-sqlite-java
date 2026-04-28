@@ -50,66 +50,7 @@ public class SQLiteParser {
         return BinaryUtils.readUnsignedShort(page, offset + 3);
     }
 
-    public List<String> extractColumnValuesFromCell(byte[] page, List<Integer> RowPointer, int columnIndex) {
-        List<String> result = new ArrayList<>();
-        
-        
-        for(int k = 0; k < RowPointer.size(); k++){
-             int cellOffset = RowPointer.get(k);
-             int cursor = cellOffset;
 
-             Varint payloadLength = readVarint(page, cursor);
-             cursor += payloadLength.length();
-
-             Varint rowId = readVarint(page, cursor);
-             cursor += rowId.length();
-
-
-
-            
-            int recordStart = cursor;
-            Varint header = readVarint(page, cursor);
-            int headerCursor = recordStart + header.length();
-                       
-            int bodyCursor = recordStart + (int) header.value();
-
-            List<Long> serialTypes = new ArrayList<>();
-
-           
-
-            while (headerCursor < recordStart + header.value()) {
-                Varint s = readVarint(page, headerCursor);
-                serialTypes.add(s.value());
-                headerCursor += s.length();
-                
-            }
-
-               
-
-            for (int j = 0; j < serialTypes.size(); j++) {
-                long serial = serialTypes.get(j);
-                int len = serialTypeLength(serial);
-                byte[] field = BinaryUtils.slice(page, bodyCursor, len);
-
-                if(j == columnIndex-1){
-                    
-                    if(serial <12){
-                        result.add(Integer.toString(readInt(field, serial) ));
-                        }
-                    else{
-                    result.add(readText(field, serial));
-                }
-                    break;
-                }
-
-                bodyCursor += len;
-            }
-        }
-
-        
-       //System.out.println("Extracted column values: " + result);    
-        return result;
-    }
 
     private TableInfo parseCell(byte[] bytes, int offset) {
         int cursor = offset;

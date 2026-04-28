@@ -72,80 +72,9 @@ public class DatabaseService {
         return name.endsWith(";") ? name.substring(0, name.length() - 1) : name;
     }
 
-    private  List<String> extractTableAndColumnNamesFromCreateSTMT(String sql) {
-        List<String> result = new ArrayList<>();
 
-        // Normalize whitespace
-        sql = sql.replaceAll("\\s+", " ").trim();
 
-        // Extract table name
-        String lowerSql = sql.toLowerCase();
-        int tableIndex = lowerSql.indexOf("create table");
-        int start = tableIndex + "create table".length();
-        int openParen = sql.indexOf("(", start);
 
-        String tableName = sql.substring(start, openParen).trim();
-        result.add(tableName);
-
-        // Extract column definitions section
-        int closeParen = sql.lastIndexOf(")");
-        String columnsPart = sql.substring(openParen + 1, closeParen);
-
-        // Split by commas (basic approach)
-        String[] columns = columnsPart.split(",");
-
-        for (String col : columns) {
-            col = col.trim();
-
-            // Skip empty or constraints if needed
-            if (col.isEmpty()) continue;
-
-            // Extract column name (first word)
-            String[] parts = col.split(" ");
-            if (parts.length > 0) {
-                result.add(parts[0].trim());
-            }
-        }
-
-        return result;
-    }
-
-    private  List<String> extractTableAndColumnNamesFromSelectSTMT(String sql) {
-        List<String> result = new ArrayList<>();
-        
-
-        // Normalize whitespace
-        sql = sql.replaceAll("\\s+", " ").trim();
-        String lowerSql = sql.toLowerCase();
-
-        // Find SELECT and FROM positions
-        int selectIndex = lowerSql.indexOf("select");
-        int fromIndex = lowerSql.indexOf("from");
-
-        if (selectIndex == -1 || fromIndex == -1) {
-            return result; // invalid query
-        }
-
-        // Extract columns part
-        String columnsPart = sql.substring(selectIndex + 6, fromIndex).trim();
-        String[] columns = columnsPart.split(",");
-
-        // Extract table name
-        String afterFrom = sql.substring(fromIndex + 4).trim();
-        String[] parts = afterFrom.split(" ");
-        String tableName = parts[0].trim();
-
-        result.add(tableName);
-
-        // Add column names
-        for (String col : columns) {
-            result.add(col.trim());
-        }
-        
-       // System.out.println("Extracted table and column names from SELECT statement: " + result);
-        return result;
-        
-    }
 
     private  WhereClause parseWhereClause(String query) {
     if (query == null) return null;
