@@ -21,3 +21,59 @@ For SQLLITE_SCHEMA table there is no index.  so a select statement on SQLLITE_SC
 However looks like, SQLLITE engine reads the SQLLITE_SCHEMA once from disk, and creates a in memory hash structure, so that there would be no need for repeated disk scans.
 
 It turns out SQLite does a binary search inside every page of every btree to find out what node to go to next
+
+
+
+---------------
+Repository Summary
+
+This is a CodeCrafters SQLite challenge implementation in Java. The project builds a small CLI that reads SQLite database files directly from disk and executes a limited subset of SQLite-style commands without using SQLite/JDBC/database libraries.
+
+Core entry flow:
+
+Main.java delegates CLI args to DatabaseController.
+DatabaseController.java routes commands like .dbinfo, .tables, SELECT COUNT(*), and simple SELECT ... FROM ... WHERE ....
+DatabaseService.java contains most query logic: schema lookup, query parsing, column projection, WHERE filtering, index lookup, and row retrieval.
+SQLiteParser.java handles low-level SQLite binary parsing: page headers, B-tree pages, cells, varints, serial types, schema records, and table rows.
+DatabaseFileReader.java reads pages from the database file.
+model/ contains compact Java records for parsed structures like SchemaRecord, TableRecord, LeafTableCell, SelectQuery, WhereClause, and Varint.
+What It Supports
+
+The CLI can currently:
+
+Print database metadata with .dbinfo.
+List user tables with .tables.
+Run SELECT COUNT(*) FROM table.
+Run simple column projection queries like SELECT id, name FROM users.
+Run equality filters like SELECT name FROM users WHERE email = 'x@y.com'.
+Use an index for some equality WHERE clauses when a matching index exists.
+Fall back to full table scans when no index is found.
+Technical Theme
+
+The interesting part is that this is not a wrapper around SQLite. It manually understands enough of the SQLite file format to read:
+
+database page size from the header,
+sqlite_schema records,
+table B-tree leaf/interior pages,
+index B-tree leaf/interior pages,
+SQLite varints,
+record payload headers,
+SQLite serial types for integers/text/blob-ish data.
+So the project is really a miniature SQLite file reader and query engine.
+
+Project Shape
+
+It is a Maven project configured for Java 25 with preview enabled in pom.xml. The README describes Java 11+, but the actual build config and codecrafters.yml use Java 25, so the build metadata is the source of truth.
+
+There are sample database files like sample.db and companies.db, plus CodeCrafters scripts such as your_program.sh, .codecrafters/compile.sh, and .codecrafters/run.sh.
+
+Notable Caveats
+
+A few things stand out from the scan:
+
+SQL parsing is intentionally simple and string-based, not a full SQL parser.
+WHERE support appears limited to single-column equality comparisons.
+COUNT uses the root page cell count, which may be incomplete for multi-page tables depending on table shape.
+Some generated .class files are present under src/main/java, which is unusual for a source tree.
+README formatting has some mojibake characters, likely from encoding issues around arrows/tree glyphs.
+Overall: this repo is a learning-oriented, hand-built SQLite parser/query engine for the CodeCrafters SQLite challenge. Its main value is in demonstrating SQLite file-format internals and B-tree traversal rather than being a general-purpose SQL database engine.

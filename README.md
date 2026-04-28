@@ -1,9 +1,12 @@
 # SQLite Java Implementation
 
-A Java implementation of an SQLite database file parser and query engine. This project implements a functional SQLite CLI that can read SQLite database files and execute various database operations without relying on external database libraries.
+A hobby implementation of an SQLite database file parser and small query engine in Java. This project was built as a learning exercise to understand SQLite's on-disk format, B-trees, varints, record payloads, and simple query execution without relying on external database libraries.
+
+This is not intended to be a production SQLite replacement. It supports a focused subset of SQLite behavior and is best read as a hands-on systems/database internals project.
 
 ## Table of Contents
 - [Functional Capabilities](#functional-capabilities)
+- [Current Limitations](#current-limitations)
 - [Technical Implementation](#technical-implementation)
 - [Project Structure](#project-structure)
 - [Build & Run](#build--run)
@@ -40,7 +43,7 @@ users products orders invoices customers
 ```
 
 #### 3. **Count Query (`SELECT COUNT(*) FROM ...`)**
-Efficiently counts the total number of rows in a table without scanning all data.
+Reads row-count metadata for simple/challenge database layouts.
 
 ```bash
 ./your_program.sh path/to/database.db "SELECT COUNT(*) FROM users"
@@ -80,9 +83,25 @@ Filters rows based on equality conditions in WHERE clauses.
 ### Query Features
 - **Column Selection**: `SELECT col1, col2, col3 FROM table`
 - **Filtering**: `WHERE column = 'value'` (equality conditions)
-- **Index Optimization**: Automatically uses database indexes when available for WHERE clauses
-- **Sorting**: Results are sorted alphabetically for consistent output
+- **Index Optimization**: Uses matching simple indexes for supported equality `WHERE` clauses
 - **Format**: Columns are pipe-separated (`|`), rows are newline-separated
+
+---
+
+## Current Limitations
+
+This project intentionally implements a small, educational subset of SQLite:
+
+- **Read-only**: No `INSERT`, `UPDATE`, `DELETE`, transactions, journaling, or WAL support.
+- **Limited SQL grammar**: Supports simple `SELECT column FROM table`, `SELECT COUNT(*) FROM table`, and single equality `WHERE` clauses.
+- **No joins or expressions**: No `JOIN`, `GROUP BY`, `ORDER BY`, aggregate functions beyond `COUNT(*)`, arithmetic expressions, aliases, or nested queries.
+- **Basic type handling**: Handles the serial types needed for the challenge/sample databases, but it is not a complete SQLite type system implementation.
+- **Simple schema parsing**: Column definitions are parsed from `CREATE TABLE` SQL with straightforward string parsing, so complex constraints or quoted identifiers may not work.
+- **Index support is narrow**: Uses simple single-column indexes for equality filters when the schema shape matches expected patterns.
+- **No production hardening**: Error handling, malformed database recovery, SQL injection concerns, and compatibility with arbitrary SQLite files are outside the current scope.
+- **`COUNT(*)` caveat**: The current fast count reads page cell metadata and is best suited to the challenge databases; a fully general implementation should recursively count leaf table pages.
+
+The goal is to demonstrate learning and exploration of database internals, not complete SQLite compatibility.
 
 ---
 
@@ -94,11 +113,13 @@ The project follows a layered architecture with clear separation of concerns:
 
 ```
 Controller Layer (Input/Output)
-    ↓
-Service Layer (Business Logic)
-    ↓
+    |
+Service Layer (Query Orchestration)
+    |
+Focused Helpers (SQL, Schema, Table B-tree, Index B-tree, Formatting)
+    |
 Repository Layer (Data Access)
-    ↓
+    |
 SQLite Binary Format
 ```
 
@@ -111,9 +132,8 @@ SQLite Binary Format
 - **Responsibility**: Command routing and output formatting
 
 #### 2. **DatabaseService** (`service/DatabaseService.java`)
-- High-level database operations
-- Query parsing and execution
-- Schema management
+- Coordinates high-level database operations
+- Delegates SQL parsing, schema reading, B-tree traversal, and result formatting
 - **Key Methods**:
   - `getPageSize()`: Reads database page size from header
   - `getTableCount()`: Counts total tables
@@ -121,21 +141,27 @@ SQLite Binary Format
   - `executeCountQuery()`: Efficient row counting
   - `extractColumnValues()`: Executes SELECT queries with optional WHERE filtering
 
-#### 3. **DatabaseFileReader** (`repository/DatabaseFileReader.java`)
+#### 3. **Query Helpers** (`service/`)
+- `SqlQueryParser`: Parses supported SELECT and COUNT query forms
+- `SchemaReader`: Reads table/index schema records and column definitions
+- `TableBTreeReader`: Traverses table B-trees for scans and rowid lookups
+- `IndexBTreeReader`: Traverses index B-trees to find matching row IDs
+- `QueryResultFormatter`: Applies filtering/projection and formats rows
+
+#### 4. **DatabaseFileReader** (`repository/DatabaseFileReader.java`)
 - Low-level file I/O operations
 - Reads database pages from disk
+- Opens cached random-access database handles for indexed lookups
 - **Responsibility**: Binary file access
 
-#### 4. **SQLiteParser** (`repository/SQLiteParser.java`)
+#### 5. **SQLiteParser** (`repository/SQLiteParser.java`)
 - Parses SQLite binary format
-- Decodes B-tree pages and table/index structures
-- Extracts schema information and table records
+- Decodes record payloads, leaf table cells, schema rows, varints, and serial types
 - **Key Methods**:
   - `readPageSize()`: Parses header for page size
   - `readSchema()`: Extracts schema from master table
-  - `readTableRecords()`: Parses table leaf pages
   - `readLeafTableCell()`: Decodes individual cell data
-  - `readColumnValues()`: Filters and formats results
+  - `readTableRecord()`: Converts a table cell into typed row values
 
 ### SQLite Binary Format Parsing
 
@@ -184,34 +210,30 @@ When a WHERE clause is present:
 
 **Index Page Navigation**:
 - Interior pages contain cell pointers and child page references
-- Leaf pages contain key-value pairs (indexed value → row ID)
+- Leaf pages contain key-value pairs (indexed value to row ID)
 - Binary search optimization for efficient navigation
 
 ### Query Execution Flow
 
 ```
 User Input (SQL Query)
-    ↓
-parseSelectQuery() - Parse SQL syntax
-    ↓
-readSchemaRecord() - Get table metadata
-    ↓
-parseColumnDefinitions() - Extract column info
-    ↓
-Validate column names
-    ↓
-Find/load table root page
-    ↓
-Look for index (if WHERE clause exists)
-    ↓
+    |
+SqlQueryParser - Parse supported SQL syntax
+    |
+SchemaReader - Load table metadata and column definitions
+    |
+DatabaseService - Validate selected/filter columns
+    |
+SchemaReader - Look for an index when WHERE is present
+    |
 Execute:
-  ├─ With Index: Navigate index → fetch records
-  └─ Without Index: Full table scan → filter rows
-    ↓
-Format Results (column projection & filtering)
-    ↓
+  |-- With Index: IndexBTreeReader finds row IDs, TableBTreeReader fetches rows
+  `-- Without Index: TableBTreeReader scans table rows
+    |
+QueryResultFormatter - Apply projection/filtering
+    |
 Return formatted string
-    ↓
+    |
 Controller prints output
 ```
 
@@ -246,29 +268,35 @@ Combine all 7-bit payloads to get final value
 
 ```
 src/main/java/
-├── Main.java                              # Entry point
-├── controller/
-│   └── DatabaseController.java            # CLI command routing
-├── service/
-│   └── DatabaseService.java               # Business logic
-├── repository/
-│   ├── DatabaseFileReader.java            # File I/O
-│   └── SQLiteParser.java                  # Binary format parsing
-├── model/
-│   ├── SelectQuery.java                   # Parsed query
-│   ├── SchemaRecord.java                  # Table/index metadata
-│   ├── TableRecord.java                   # Row data
-│   ├── LeafTableCell.java                 # Cell data
-│   ├── ColumnDefinition.java              # Column metadata
-│   ├── TableInfo.java                     # Table summary
-│   ├── WhereClause.java                   # Filter condition
-│   └── Varint.java                        # Variable-length integer
-└── util/
-    └── BinaryUtils.java                   # Binary data utilities
+|-- Main.java                              # Entry point
+|-- controller/
+|   `-- DatabaseController.java            # CLI command routing
+|-- service/
+|   |-- DatabaseService.java               # High-level orchestration
+|   |-- SqlQueryParser.java                # Supported SQL parsing
+|   |-- SchemaReader.java                  # sqlite_schema helpers
+|   |-- TableBTreeReader.java              # Table B-tree traversal
+|   |-- IndexBTreeReader.java              # Index B-tree traversal
+|   `-- QueryResultFormatter.java          # Projection/filter formatting
+|-- repository/
+|   |-- DatabaseFile.java                  # Cached database file handle
+|   |-- DatabaseFileReader.java            # File I/O
+|   `-- SQLiteParser.java                  # Binary format parsing
+|-- model/
+|   |-- SelectQuery.java                   # Parsed query
+|   |-- SchemaRecord.java                  # Table/index metadata
+|   |-- TableRecord.java                   # Row data
+|   |-- LeafTableCell.java                 # Cell data
+|   |-- ColumnDefinition.java              # Column metadata
+|   |-- TableInfo.java                     # Table summary
+|   |-- WhereClause.java                   # Filter condition
+|   `-- Varint.java                        # Variable-length integer
+`-- util/
+    `-- BinaryUtils.java                   # Binary data utilities
 ```
 
 ### Key Dependencies
-- **Java 11+**: Record types, pattern matching, modern API
+- **Java 25**: Matches the CodeCrafters buildpack and Maven compiler target
 - **No external libraries**: Pure Java implementation
 
 ---
@@ -276,7 +304,7 @@ src/main/java/
 ## Build & Run
 
 ### Prerequisites
-- Java 11 or higher
+- Java 25
 - Maven 3.6+
 
 ### Build
@@ -319,7 +347,7 @@ bash download_sample_databases.sh
 
 1. **No External Database Drivers**: Direct binary format parsing
 2. **B-tree Navigation**: Efficient index traversal for filtered queries
-3. **Memory Efficient**: Streams data instead of loading entire database
+3. **Page-Based Reads**: Reads SQLite pages directly from disk instead of using a database driver
 4. **Varint Decoding**: Handles SQLite's compression format
 5. **Type-Safe**: Java records and strong typing
 6. **Clean Architecture**: Separation of concerns across layers
@@ -333,10 +361,10 @@ bash download_sample_databases.sh
 |-----------|-----------|-------|
 | `.dbinfo` | O(1) | Header read only |
 | `.tables` | O(n) | Scans schema table |
-| `COUNT(*)` | O(1) | Cell count from header |
-| `SELECT *` | O(n) | Full table scan |
-| `SELECT * WHERE` (with index) | O(log n) | B-tree index lookup |
-| `SELECT * WHERE` (without index) | O(n) | Full table scan + filter |
+| `COUNT(*)` | O(1) for current fast path | Reads root page cell metadata; full correctness for arbitrary multi-page tables would require recursive leaf counting |
+| `SELECT columns` | O(n) | Full table scan |
+| `SELECT columns WHERE` (with index) | O(log n + matches) | Index lookup plus table row fetches |
+| `SELECT columns WHERE` (without index) | O(n) | Full table scan + filter |
 
 ---
 
