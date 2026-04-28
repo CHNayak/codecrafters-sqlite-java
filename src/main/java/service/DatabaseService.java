@@ -298,7 +298,7 @@ public class DatabaseService {
         };
     }
 
-public  void extractColumnValues(String path, String command) throws IOException {
+public String extractColumnValues(String path, String command) throws IOException {
      SelectQuery selectQuery = parseSelectQuery(command);
      byte[] firstPage = fileReader.readFirstPage(path);
     
@@ -337,7 +337,7 @@ public  void extractColumnValues(String path, String command) throws IOException
 /*NO index found, scan entire table */
                         tableRecords = parser.readTableRecords(path, parser.readPageSize(firstPage), schemaRecord.rootPage(), columnDefinitions);
                         List<String> rows = parser.readColumnValues(tableRecords,columnIndexes, filterColumnIndex, selectQuery.whereClause());
-                        System.out.println(rows.stream().collect(Collectors.joining(System.lineSeparator())));
+                        return rows.stream().collect(Collectors.joining(System.lineSeparator()));
                         }
                         else{
 /* Index found, use it */
@@ -353,7 +353,7 @@ public  void extractColumnValues(String path, String command) throws IOException
             }
                         }
                         List<String> rows = parser.readColumnValues(tableRecords,columnIndexes, filterColumnIndex, selectQuery.whereClause());
-                        System.out.println(rows.stream().collect(Collectors.joining(System.lineSeparator())));
+                        return rows.stream().collect(Collectors.joining(System.lineSeparator()));
                         }}
 
 /*  index specific code*/

@@ -30,7 +30,7 @@ public class DatabaseController {
                     if (service.isCountQuery(command)) {
                         System.out.println(service.executeCountQuery(dbPath, command));
                     } else {
-                        service.extractColumnValues(dbPath, command);
+                        System.out.println(service.extractColumnValues(dbPath, command));
                     }
                 }
             }
