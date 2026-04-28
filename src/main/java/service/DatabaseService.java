@@ -24,21 +24,49 @@ import java.util.stream.Collectors;
 
 import model.WhereClause;   
 
+/**
+ * DatabaseService provides high-level operations for SQLite database querying and analysis.
+ * It handles schema reading, query parsing, and result retrieval without managing output.
+ */
 public class DatabaseService {
 
     private final DatabaseFileReader fileReader = new DatabaseFileReader();
     private final SQLiteParser parser = new SQLiteParser();
 
+    /**
+     * Retrieves the page size of the SQLite database.
+     * The page size is stored in the database header (bytes 16-17).
+     *
+     * @param path Path to the SQLite database file
+     * @return Page size in bytes (typically 512, 1024, 2048, 4096, etc.)
+     * @throws IOException If unable to read the database file
+     */
     public int getPageSize(String path) throws IOException {
         byte[] firstPage = fileReader.readFirstPage(path);
         return parser.readPageSize(firstPage);
     }
 
+    /**
+     * Counts the total number of tables in the database.
+     * Reads the cell count from the database header's schema table.
+     *
+     * @param path Path to the SQLite database file
+     * @return Number of tables (including internal sqlite_ tables)
+     * @throws IOException If unable to read the database file
+     */
     public int getTableCount(String path) throws IOException {
         byte[] firstPage = fileReader.readFirstPage(path);
         return parser.readCellCount(firstPage, 100);
     }
 
+    /**
+     * Retrieves all user-defined table names from the database (excluding internal SQLite tables).
+     * Results are sorted alphabetically.
+     *
+     * @param path Path to the SQLite database file
+     * @return List of user-defined table names sorted alphabetically
+     * @throws IOException If unable to read the database file
+     */
     public List<String> getTableNames(String path) throws IOException {
         byte[] firstPage = fileReader.readFirstPage(path);
         List<TableInfo> tables = parser.readSchema(firstPage);
@@ -50,6 +78,15 @@ public class DatabaseService {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * Executes a COUNT(*) query on a specified table.
+     * Efficiently counts rows without scanning the entire table data.
+     *
+     * @param path Path to the SQLite database file
+     * @param command Query string in format: "SELECT COUNT(*) FROM table_name"
+     * @return Total count of rows in the table
+     * @throws IOException If unable to read the database file
+     */
     public int executeCountQuery(String path, String command) throws IOException {
         byte[] firstPage = fileReader.readFirstPage(path);
         String tableName = extractTableName(command);
@@ -62,6 +99,12 @@ public class DatabaseService {
         return parser.readCellCount(page, 0);
     }
 
+    /**
+     * Determines if a command is a COUNT(*) query.
+     *
+     * @param command Query string to check
+     * @return True if the command is a COUNT(*) query, false otherwise
+     */
     public boolean isCountQuery(String command) {
         return command.toUpperCase(Locale.ROOT).startsWith("SELECT COUNT(*) FROM ");
     }
@@ -227,7 +270,17 @@ public class DatabaseService {
         };
     }
 
-public String extractColumnValues(String path, String command) throws IOException {
+    /**
+     * Executes a SELECT query and retrieves specified column values.
+     * Supports WHERE clauses for filtering and uses indexes when available for optimization.
+     * Results are returned as formatted strings with pipe-separated columns and newline-separated rows.
+     *
+     * @param path Path to the SQLite database file
+     * @param command Query string (e.g., "SELECT col1, col2 FROM table WHERE col3 = 'value'")
+     * @return Formatted result string with rows and columns separated by pipes and newlines
+     * @throws IOException If unable to read the database file
+     */
+    public String extractColumnValues(String path, String command) throws IOException {
      SelectQuery selectQuery = parseSelectQuery(command);
      byte[] firstPage = fileReader.readFirstPage(path);
     
