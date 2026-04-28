@@ -660,77 +660,7 @@ public  void extractColumnValues(String path, String command) throws IOException
 
      public record RecordPayload(List<Long> serialTypes, List<byte[]> fields) {}
 
-    /*
- 
-    public  void extractColumnValues(String path, String command) throws IOException {
 
-        
-        List<String> SelectCommandTablesColumn = extractTableAndColumnNamesFromSelectSTMT(command);
-        String createStmt = null;
-        List<Integer> RowPointer = new ArrayList<>();
-        List<Integer> columnIndexes = new ArrayList<>();
-
-        int i;
-
-        byte[] firstPage = fileReader.readFirstPage(path);
-        List<TableInfo> tables = parser.readSchema(firstPage);
-        for(TableInfo table: tables){
-            if(table.name().equals(SelectCommandTablesColumn.get(0))){
-                 createStmt = table.Sqltext();                
-                break;
-            }
-        }
-
-        List<String> CreateCommandtableAndColumnNames = extractTableAndColumnNamesFromCreateSTMT(createStmt);
-        //System.out.println("CreateStatement is "+createStmt);
-
-        for(String tableColumn:CreateCommandtableAndColumnNames){
-          //  System.out.println("create"+tableColumn) ;
-        }
-        for(String tableColumn:SelectCommandTablesColumn){
-          //  System.out.println("select"+tableColumn) ;
-        }
-        WhereClause whereClause = null;
-        whereClause = parseWhereClause(command);
-
-        int rootPage = parser.findRootPage(firstPage, SelectCommandTablesColumn.get(0));
-        int pageSize = parser.readPageSize(firstPage);  
-
-        byte[] page = fileReader.readPage(path, pageSize, rootPage);
-        int cellCount = parser.readCellCount(page, 0);       
-        int pointerStart = 8;  
-        for (int k = 0; k < cellCount; k++) {
-            int cellOffset = BinaryUtils.readUnsignedShort(page, pointerStart + k * 2);
-            RowPointer.add(cellOffset);
-           
-           //System.out.println("Cell offset: " + cellOffset);       
-        }    
-       
-        for(i = 1; i < SelectCommandTablesColumn.size(); i++){
-              
-            int index = CreateCommandtableAndColumnNames.indexOf(SelectCommandTablesColumn.get(i));
-                columnIndexes.add(index - 1);
-
-                   List<String> columnValues = parser.extractColumnValuesFromCell(page, RowPointer, index);
-                result.add(columnValues);
-                for(String columnValue: columnValues){
-                    //System.out.println("returned values are " + columnValue);
-                } 
-
-        }
-               
-            if(whereClause != null) {              
-                int filterColumnIndex = CreateCommandtableAndColumnNames.indexOf(whereClause.columnName());
-            filterColumnIndex = filterColumnIndex - 1;            
-            
-            List<String> rows =  parser.readColumnValues(page,columnIndexes,filterColumnIndex,whereClause);
-             System.out.println(rows.stream().collect(Collectors.joining(System.lineSeparator())));
-            }else{
-                List<String> rows =  parser.readColumnValues(page,columnIndexes,null,null);
-             System.out.println(rows.stream().collect(Collectors.joining(System.lineSeparator())));
-            }
-
-    }   */
 }
 
 

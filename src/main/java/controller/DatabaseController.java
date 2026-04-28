@@ -30,32 +30,11 @@ public class DatabaseController {
                     if (service.isCountQuery(command)) {
                         System.out.println(service.executeCountQuery(dbPath, command));
                     } else {
-                      /*  List<List<String> columnValues = service.extractColumnValues(dbPath,command);
-                         for (int i = 0; i < columnValues.get(0).size(); i++) {
-                                StringBuilder row = new StringBuilder();
-
-                                for (int j = 0; j < columnValues.size(); j++) {
-                                    row.append(columnValues.get(j).get(i));
-                                  if (j < columnValues.size() - 1) {
-                                      row.append("|");
-                                   }
-                          }
-
-                              System.out.println(row.toString());
-                      } */ 
-
-                     service.extractColumnValues(dbPath,command);
-                     
-                         
-                   }
-
-            
-        }
-                        //System.out.println("Missing or invalid command passed: " + command);
+                        service.extractColumnValues(dbPath, command);
                     }
-                
+                }
             }
-         catch (Exception e) {
+        } catch (Exception e) {
             System.out.println("Error: " + e.getMessage());
         }
     }
